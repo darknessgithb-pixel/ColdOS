@@ -222,7 +222,7 @@ public class SettingsActivity extends Activity {
         me.setPadding(dp(16), dp(16), dp(18), dp(16));
         FrameLayout badge = new FrameLayout(this);
         badge.setBackground(Anim.box(0xFF0B2A4A, dp(28)));
-        badge.addView(new ColdLogo(this), new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+        badge.addView(new ColdLogo(this), new FrameLayout.LayoutParams(dp(50), dp(50), Gravity.CENTER));
         me.addView(badge, new LinearLayout.LayoutParams(dp(56), dp(56)));
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
@@ -276,18 +276,26 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private void tiles(LinearLayout list, String l1, String v1, String l2, String v2) {
+    private void tiles(LinearLayout list, int k1, String l1, String v1, int k2, String l2, String v2) {
         LinearLayout pair = new LinearLayout(this);
+        int[] kinds = {k1, k2};
         String[][] data = {{l1, v1}, {l2, v2}};
         for (int i = 0; i < 2; i++) {
             LinearLayout t = new LinearLayout(this);
             t.setOrientation(LinearLayout.VERTICAL);
             t.setPadding(dp(18), dp(18), dp(14), dp(18));
-            t.setBackground(Anim.box(surface, dp(28)));
-            t.addView(text(data[i][0], 13, SUB));
-            TextView value = bold(data[i][1], 17, ink);
-            value.setPadding(0, dp(8), 0, 0);
-            t.addView(value);
+            t.setBackground(Anim.box(surface, dp(30)));
+            FrameLayout icon = new FrameLayout(this);
+            android.graphics.drawable.GradientDrawable round = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF5CC8FF, 0xFF2563EB});
+            round.setCornerRadius(dp(20));
+            icon.setBackground(round);
+            icon.addView(new Glyph(this, kinds[i]), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+            t.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView label = text(data[i][0], 13, SUB);
+            label.setPadding(0, dp(14), 0, dp(3));
+            t.addView(label);
+            t.addView(bold(data[i][1], 17, ink));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
             if (i == 1) p.leftMargin = dp(12);
             pair.addView(t, p);
@@ -297,60 +305,88 @@ public class SettingsActivity extends Activity {
         list.addView(pair, p);
     }
 
+    private TextView shiny(String s, float size) {
+        TextView t = bold(s, size, Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.getPaint().setShader(new android.graphics.LinearGradient(0, 0, 0, dp(size * 1.15f),
+            Color.WHITE, 0xFF8FDBFF, android.graphics.Shader.TileMode.CLAMP));
+        return t;
+    }
+
     private void about(LinearLayout list) {
-        LinearLayout banner = new LinearLayout(this);
-        banner.setOrientation(LinearLayout.VERTICAL);
-        banner.setGravity(Gravity.CENTER);
-        banner.setPadding(0, dp(28), 0, dp(22));
-        android.graphics.drawable.GradientDrawable glass = new android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF06182E, 0xFF1D4FA8, 0xFF3FB8C9});
-        glass.setCornerRadius(dp(36));
-        glass.setStroke(dp(1.5f), 0x99BFEFFF);
-        banner.setBackground(glass);
+        FrameLayout hero = new FrameLayout(this);
+        hero.setBackground(Anim.box(0xFF050D1F, dp(38)));
+        hero.setClipToOutline(true);
+        hero.addView(new Aurora(this), new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout front = new LinearLayout(this);
+        front.setOrientation(LinearLayout.VERTICAL);
+        front.setGravity(Gravity.CENTER_HORIZONTAL);
+        front.setPadding(0, dp(26), 0, 0);
         ColdLogo logo = new ColdLogo(this);
-        banner.addView(logo, new LinearLayout.LayoutParams(dp(104), dp(104)));
-        logo.setOnClickListener(v -> logo.play());
-        TextView name = bold("ColdOS", 22, Color.WHITE);
-        name.setPadding(0, dp(12), 0, 0);
-        banner.addView(name);
-        TextView number = bold("0." + version(), 64, Color.WHITE);
-        number.setIncludeFontPadding(false);
-        banner.addView(number);
-        TextView check = text("Buscar actualizaciones  ›", 13, 0xFFE3F4FF);
-        check.setBackground(Anim.box(0x33FFFFFF, dp(20)));
-        check.setPadding(dp(18), dp(9), dp(18), dp(9));
+        logo.interactive = true;
+        front.addView(logo, new LinearLayout.LayoutParams(dp(210), dp(210)));
+        front.addView(shiny("ColdOS", 24));
+        front.addView(shiny("0." + version(), 68));
+        TextView check = text("Buscar actualizaciones  ›", 13, Color.WHITE);
+        check.setBackground(Anim.box(0x2EFFFFFF, dp(22)));
+        check.setPadding(dp(20), dp(10), dp(20), dp(10));
         tappable(check, () -> push("Actualizaciones", this::updates));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
-        cp.topMargin = dp(12);
-        banner.addView(check, cp);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
-        bp.bottomMargin = dp(12);
-        list.addView(banner, bp);
+        cp.topMargin = dp(14);
+        front.addView(check, cp);
+        hero.addView(front);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, dp(440));
+        hp.bottomMargin = dp(12);
+        list.addView(hero, hp);
+        hero.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            if (!(list.getParent() instanceof ScrollView)) return;
+            int y = ((ScrollView) list.getParent()).getScrollY();
+            front.setTranslationY(y * 0.35f);
+            front.setAlpha(Math.max(0, 1 - y / (float) dp(360)));
+        });
 
-        String disk = "—";
+        LinearLayout c = card(list);
         try {
             StorageStatsManager st = (StorageStatsManager) getSystemService(STORAGE_STATS_SERVICE);
             long total = st.getTotalBytes(StorageManager.UUID_DEFAULT);
-            disk = gb(total - st.getFreeBytes(StorageManager.UUID_DEFAULT)) + " / " + gb(total);
-        } catch (IOException e) { disk = "No disponible"; }
+            long used = total - st.getFreeBytes(StorageManager.UUID_DEFAULT);
+            row(c, "Almacenamiento", gb(used) + " usados de " + gb(total), () -> push("Almacenamiento", this::storage));
+            bar(c, used / (float) total);
+            c.setPadding(0, 0, 0, dp(10));
+        } catch (IOException e) { row(c, "Almacenamiento", "No disponible", null); }
+
         ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
         ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mem);
-        tiles(list, "Dispositivo", Build.MANUFACTURER + " " + Build.MODEL, "Almacenamiento", disk);
-        tiles(list, "Procesador", Build.VERSION.SDK_INT >= 31 ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : Build.HARDWARE,
-            "RAM", gb(mem.totalMem));
         android.util.DisplayMetrics m = new android.util.DisplayMetrics();
         Display screen = getWindowManager().getDefaultDisplay();
         screen.getRealMetrics(m);
-        tiles(list, "Pantalla", m.widthPixels + " × " + m.heightPixels + "\n" + Math.round(screen.getRefreshRate()) + " Hz",
-            "Núcleos", Runtime.getRuntime().availableProcessors() + "\n" + Build.SUPPORTED_ABIS[0]);
+        tiles(list, 28, "Dispositivo", Build.MANUFACTURER + " " + Build.MODEL,
+            29, "Procesador", Build.VERSION.SDK_INT >= 31 ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : Build.HARDWARE);
+        tiles(list, 30, "Memoria RAM", gb(mem.totalMem),
+            8, "Pantalla", m.widthPixels + " × " + m.heightPixels + "\n" + Math.round(screen.getRefreshRate()) + " Hz");
 
-        LinearLayout c = card(list);
+        c = card(list);
         row(c, "Versión de Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")", null);
         row(c, "Parche de seguridad", Build.VERSION.SECURITY_PATCH, null);
         row(c, "Número de compilación", Build.DISPLAY, null);
         row(c, "Kernel", System.getProperty("os.version"), null);
+        row(c, "Núcleos y arquitectura", Runtime.getRuntime().availableProcessors() + " · " + Build.SUPPORTED_ABIS[0], null);
         long min = SystemClock.elapsedRealtime() / 60000;
         row(c, "Tiempo encendido", (min / 60) + " h " + (min % 60) + " min", null);
+
+        // Las tarjetas entran una tras otra.
+        for (int i = 1; i < list.getChildCount(); i++) {
+            View v = list.getChildAt(i);
+            v.setAlpha(0);
+            v.setTranslationY(dp(70));
+            v.postDelayed(() -> {
+                v.animate().alpha(1).setDuration(260);
+                SpringAnimation a = new SpringAnimation(v, DynamicAnimation.TRANSLATION_Y, 0);
+                a.getSpring().setDampingRatio(0.75f).setStiffness(260);
+                a.start();
+            }, 60 + i * 55L);
+        }
     }
 
     private void battery(LinearLayout list) {
