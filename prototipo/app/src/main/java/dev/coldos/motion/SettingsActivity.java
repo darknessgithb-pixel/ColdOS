@@ -38,7 +38,12 @@ public class SettingsActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#07131F"));
+        boolean night = (getResources().getConfiguration().uiMode & 0x30) == 0x20;
+        bg = night ? 0xFF000000 : 0xFFF1F2F6;
+        surface = night ? 0xFF1B1C20 : 0xFFFFFFFF;
+        ink = night ? 0xFFFFFFFF : 0xFF111215;
+        if (!night) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        root.setBackgroundColor(bg);
         setContentView(root);
         IntentFilter filter = new IntentFilter(INSTALLED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -51,28 +56,54 @@ public class SettingsActivity extends Activity {
         super.onDestroy();
     }
 
+    private int bg, surface, ink;
+    private static final int SUB = 0xFF8A8D96, LINE = 0x22888888;
+
     private void push(String title, Consumer<LinearLayout> fill) {
+        FrameLayout page = new FrameLayout(this);
+        page.setBackgroundColor(bg);
+        page.setClickable(true);
+        page.setFitsSystemWindows(true);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.parseColor("#07131F"));
-        scroll.setClickable(true);
-        scroll.setFitsSystemWindows(true);
+        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(16), dp(48), dp(16), dp(32));
-        TextView head = text(title, 34, Color.WHITE);
-        head.setPadding(dp(8), 0, 0, dp(20));
+        list.setPadding(dp(14), dp(64), dp(14), dp(32));
+        TextView head = bold(title, 34, ink);
+        head.setPadding(dp(10), 0, 0, dp(16));
         list.addView(head);
         fill.accept(list);
         scroll.addView(list);
-        root.addView(scroll);
-        if (!pages.isEmpty()) slide(scroll, getResources().getDisplayMetrics().widthPixels, 0, null);
-        pages.add(scroll);
+        page.addView(scroll);
+        TextView small = bold(title, 18, ink);
+        small.setGravity(Gravity.CENTER);
+        small.setBackgroundColor(bg);
+        small.setAlpha(0);
+        page.addView(small, new FrameLayout.LayoutParams(-1, dp(56)));
+        if (!pages.isEmpty()) {
+            TextView back = text("‹", 34, ink);
+            back.setPadding(dp(20), dp(2), dp(20), dp(6));
+            back.setOnClickListener(v -> onBackPressed());
+            page.addView(back, new FrameLayout.LayoutParams(-2, -2));
+        }
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            float k = Math.min(1, y / (float) dp(64));
+            small.setAlpha(k);
+            head.setAlpha(1 - k);
+        });
+        root.addView(page);
+        if (!pages.isEmpty()) {
+            int w = getResources().getDisplayMetrics().widthPixels;
+            slide(page, w, 0, null);
+            slide(pages.get(pages.size() - 1), 0, -w * 0.25f, null);
+        }
+        pages.add(page);
     }
 
     private void slide(View v, float from, float to, Runnable end) {
         v.setTranslationX(from);
         SpringAnimation a = new SpringAnimation(v, DynamicAnimation.TRANSLATION_X, to);
-        a.getSpring().setDampingRatio(0.95f).setStiffness(400);
+        a.getSpring().setDampingRatio(0.92f).setStiffness(380);
         if (end != null) a.addEndListener((x, c, value, vel) -> end.run());
         a.start();
     }
@@ -81,6 +112,7 @@ public class SettingsActivity extends Activity {
         if (pages.size() < 2) { finish(); return; }
         View top = pages.remove(pages.size() - 1);
         slide(top, 0, root.getWidth(), () -> root.removeView(top));
+        slide(pages.get(pages.size() - 1), -root.getWidth() * 0.25f, 0, null);
     }
 
     private TextView text(String s, float size, int color) {
@@ -91,76 +123,231 @@ public class SettingsActivity extends Activity {
         return t;
     }
 
+    private TextView bold(String s, float size, int color) {
+        TextView t = text(s, size, color);
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        return t;
+    }
+
     private LinearLayout card(LinearLayout parent) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Anim.box(0xFF132536, dp(24)));
+        c.setBackground(Anim.box(surface, dp(28)));
+        c.setClipToOutline(true);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.bottomMargin = dp(12);
         parent.addView(c, p);
         return c;
     }
 
+    private void tappable(View v, Runnable tap) {
+        v.setOnTouchListener((view, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) view.setAlpha(0.55f);
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) view.animate().alpha(1).setDuration(220);
+            return false;
+        });
+        v.setOnClickListener(x -> tap.run());
+    }
+
     private TextView row(LinearLayout card, String title, String value, Runnable tap) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setPadding(dp(20), dp(14), dp(20), dp(14));
-        r.addView(text(title + (tap == null ? "" : "  ›"), 16, Color.WHITE));
-        TextView v = text(value, 13, 0xFF8FA6BC);
+        r.addView(text(title + (tap == null ? "" : "  ›"), 16, ink));
+        TextView v = text(value, 13, SUB);
         if (!value.isEmpty()) r.addView(v);
-        if (tap != null) r.setOnClickListener(x -> tap.run());
+        if (tap != null) tappable(r, tap);
         card.addView(r);
         return v;
     }
 
-    private void system(LinearLayout card, String title, String action) {
-        row(card, title, "", () -> {
+    private void item(LinearLayout card, int kind, int color, String title, String value, Runnable tap) {
+        if (card.getChildCount() > 0) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
+            lp.setMargins(dp(64), 0, dp(18), 0);
+            View line = new View(this);
+            line.setBackgroundColor(LINE);
+            card.addView(line, lp);
+        }
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(16), dp(13), dp(18), dp(13));
+        FrameLayout icon = new FrameLayout(this);
+        icon.setBackground(Anim.box(color, dp(11)));
+        icon.addView(new Glyph(this, kind), new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        r.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView name = text(title, 16, ink);
+        name.setPadding(dp(14), 0, dp(8), 0);
+        r.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        r.addView(text(value, 13, SUB));
+        r.addView(text("  ›", 20, SUB));
+        r.setTag(title.toLowerCase());
+        tappable(r, tap);
+        card.addView(r);
+    }
+
+    private Runnable open(String action) {
+        return () -> {
             try { startActivity(new Intent(action)); }
             catch (Exception e) { toast("No disponible en este móvil"); }
-        });
+        };
+    }
+
+    private void system(LinearLayout card, String title, String action) {
+        row(card, title, "", open(action));
     }
 
     private void home(LinearLayout list) {
+        EditText search = new EditText(this);
+        search.setHint("Buscar en ajustes");
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setTextColor(ink);
+        search.setHintTextColor(SUB);
+        search.setBackground(Anim.box(surface, dp(24)));
+        search.setPadding(dp(20), dp(12), dp(20), dp(12));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.bottomMargin = dp(12);
+        list.addView(search, sp);
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable e) { filter(list, e.toString().trim().toLowerCase()); }
+        });
+
         LinearLayout c = card(list);
-        row(c, Build.MANUFACTURER + " " + Build.MODEL, "Acerca del teléfono", () -> push("Acerca del teléfono", this::about));
-        row(c, "Actualizaciones de ColdOS", "Versión " + version(), () -> push("Actualizaciones", this::updates));
+        LinearLayout me = new LinearLayout(this);
+        me.setGravity(Gravity.CENTER_VERTICAL);
+        me.setPadding(dp(16), dp(16), dp(18), dp(16));
+        FrameLayout badge = new FrameLayout(this);
+        badge.setBackground(Anim.box(0xFF0B2A4A, dp(28)));
+        badge.addView(new ColdLogo(this), new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+        me.addView(badge, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(14), 0, 0, 0);
+        words.addView(bold(Build.MODEL, 18, ink));
+        words.addView(text("ColdOS 0." + version() + " · Android " + Build.VERSION.RELEASE, 13, SUB));
+        me.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        me.addView(text("›", 22, SUB));
+        me.setTag("acerca del teléfono dispositivo versión");
+        tappable(me, () -> push("Acerca del teléfono", this::about));
+        c.addView(me);
+
         c = card(list);
-        system(c, "Wi-Fi", Settings.ACTION_WIFI_SETTINGS);
-        system(c, "Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS);
-        system(c, "Red móvil", Settings.ACTION_DATA_ROAMING_SETTINGS);
-        system(c, "Modo avión", Settings.ACTION_AIRPLANE_MODE_SETTINGS);
+        item(c, 0, 0xFF2F8CFF, "Wi-Fi", "", open(Settings.ACTION_WIFI_SETTINGS));
+        item(c, 2, 0xFF2F8CFF, "Bluetooth", "", open(Settings.ACTION_BLUETOOTH_SETTINGS));
+        item(c, 1, 0xFF34C759, "Red móvil", "", open(Settings.ACTION_DATA_ROAMING_SETTINGS));
+        item(c, 5, 0xFFFF9F0A, "Modo avión", "", open(Settings.ACTION_AIRPLANE_MODE_SETTINGS));
         c = card(list);
-        system(c, "Pantalla y brillo", Settings.ACTION_DISPLAY_SETTINGS);
-        system(c, "Sonido y vibración", Settings.ACTION_SOUND_SETTINGS);
-        system(c, "Notificaciones", "android.settings.ALL_APPS_NOTIFICATION_SETTINGS");
-        row(c, "Batería", "", () -> push("Batería", this::battery));
-        row(c, "Almacenamiento y memoria", "", () -> push("Almacenamiento", this::storage));
+        item(c, 8, 0xFFFFB300, "Pantalla y brillo", "", open(Settings.ACTION_DISPLAY_SETTINGS));
+        item(c, 9, 0xFFFF375F, "Sonido y vibración", "", open(Settings.ACTION_SOUND_SETTINGS));
+        item(c, 24, 0xFFFF453A, "Notificaciones", "", open("android.settings.ALL_APPS_NOTIFICATION_SETTINGS"));
+        item(c, 7, 0xFF34C759, "Batería", "", () -> push("Batería", this::battery));
+        item(c, 27, 0xFF5E5CE6, "Almacenamiento y memoria", "", () -> push("Almacenamiento", this::storage));
         c = card(list);
-        system(c, "Aplicaciones", Settings.ACTION_APPLICATION_SETTINGS);
-        system(c, "Seguridad", Settings.ACTION_SECURITY_SETTINGS);
-        system(c, "Privacidad", Settings.ACTION_PRIVACY_SETTINGS);
-        system(c, "Ubicación", Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-        system(c, "Cuentas", Settings.ACTION_SYNC_SETTINGS);
-        system(c, "Idioma", Settings.ACTION_LOCALE_SETTINGS);
-        system(c, "Fecha y hora", Settings.ACTION_DATE_SETTINGS);
-        system(c, "Accesibilidad", Settings.ACTION_ACCESSIBILITY_SETTINGS);
-        system(c, "Opciones de desarrollador", Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
-        system(c, "Todos los ajustes de Android", Settings.ACTION_SETTINGS);
+        item(c, 19, 0xFF5B8DEF, "Aplicaciones", "", open(Settings.ACTION_APPLICATION_SETTINGS));
+        item(c, 20, 0xFF30B0C7, "Seguridad", "", open(Settings.ACTION_SECURITY_SETTINGS));
+        item(c, 4, 0xFF7D7AFF, "Privacidad", "", open(Settings.ACTION_PRIVACY_SETTINGS));
+        item(c, 17, 0xFF2F8CFF, "Ubicación", "", open(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        item(c, 21, 0xFFFF9F0A, "Cuentas", "", open(Settings.ACTION_SYNC_SETTINGS));
+        c = card(list);
+        item(c, 22, 0xFF30B0C7, "Idioma", "", open(Settings.ACTION_LOCALE_SETTINGS));
+        item(c, 23, 0xFF8E8E93, "Fecha y hora", "", open(Settings.ACTION_DATE_SETTINGS));
+        item(c, 25, 0xFF34C759, "Accesibilidad", "", open(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        item(c, 26, 0xFF636366, "Opciones de desarrollador", "", open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+        item(c, 13, 0xFF8E8E93, "Todos los ajustes de Android", "", open(Settings.ACTION_SETTINGS));
+    }
+
+    private void filter(LinearLayout list, String query) {
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (!(child instanceof LinearLayout)) continue;
+            LinearLayout group = (LinearLayout) child;
+            boolean any = query.isEmpty();
+            for (int j = 0; j < group.getChildCount(); j++) {
+                View v = group.getChildAt(j);
+                boolean show = query.isEmpty() || (v.getTag() != null && v.getTag().toString().contains(query));
+                v.setVisibility(show ? View.VISIBLE : View.GONE);
+                any |= show;
+            }
+            group.setVisibility(any ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void tiles(LinearLayout list, String l1, String v1, String l2, String v2) {
+        LinearLayout pair = new LinearLayout(this);
+        String[][] data = {{l1, v1}, {l2, v2}};
+        for (int i = 0; i < 2; i++) {
+            LinearLayout t = new LinearLayout(this);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.setPadding(dp(18), dp(18), dp(14), dp(18));
+            t.setBackground(Anim.box(surface, dp(28)));
+            t.addView(text(data[i][0], 13, SUB));
+            TextView value = bold(data[i][1], 17, ink);
+            value.setPadding(0, dp(8), 0, 0);
+            t.addView(value);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+            if (i == 1) p.leftMargin = dp(12);
+            pair.addView(t, p);
+        }
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(12);
+        list.addView(pair, p);
     }
 
     private void about(LinearLayout list) {
-        LinearLayout c = card(list);
-        row(c, "Modelo", Build.MANUFACTURER + " " + Build.MODEL + " (" + Build.DEVICE + ")", null);
-        row(c, "Procesador", Build.VERSION.SDK_INT >= 31 ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : Build.HARDWARE, null);
-        row(c, "Núcleos y arquitectura", Runtime.getRuntime().availableProcessors() + " · " + Build.SUPPORTED_ABIS[0], null);
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setGravity(Gravity.CENTER);
+        banner.setPadding(0, dp(28), 0, dp(22));
+        android.graphics.drawable.GradientDrawable glass = new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{0xFF06182E, 0xFF1D4FA8, 0xFF3FB8C9});
+        glass.setCornerRadius(dp(36));
+        glass.setStroke(dp(1.5f), 0x99BFEFFF);
+        banner.setBackground(glass);
+        ColdLogo logo = new ColdLogo(this);
+        banner.addView(logo, new LinearLayout.LayoutParams(dp(104), dp(104)));
+        logo.setOnClickListener(v -> logo.play());
+        TextView name = bold("ColdOS", 22, Color.WHITE);
+        name.setPadding(0, dp(12), 0, 0);
+        banner.addView(name);
+        TextView number = bold("0." + version(), 64, Color.WHITE);
+        number.setIncludeFontPadding(false);
+        banner.addView(number);
+        TextView check = text("Buscar actualizaciones  ›", 13, 0xFFE3F4FF);
+        check.setBackground(Anim.box(0x33FFFFFF, dp(20)));
+        check.setPadding(dp(18), dp(9), dp(18), dp(9));
+        tappable(check, () -> push("Actualizaciones", this::updates));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+        cp.topMargin = dp(12);
+        banner.addView(check, cp);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.bottomMargin = dp(12);
+        list.addView(banner, bp);
+
+        String disk = "—";
+        try {
+            StorageStatsManager st = (StorageStatsManager) getSystemService(STORAGE_STATS_SERVICE);
+            long total = st.getTotalBytes(StorageManager.UUID_DEFAULT);
+            disk = gb(total - st.getFreeBytes(StorageManager.UUID_DEFAULT)) + " / " + gb(total);
+        } catch (IOException e) { disk = "No disponible"; }
+        ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
+        ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mem);
+        tiles(list, "Dispositivo", Build.MANUFACTURER + " " + Build.MODEL, "Almacenamiento", disk);
+        tiles(list, "Procesador", Build.VERSION.SDK_INT >= 31 ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : Build.HARDWARE,
+            "RAM", gb(mem.totalMem));
         android.util.DisplayMetrics m = new android.util.DisplayMetrics();
         Display screen = getWindowManager().getDefaultDisplay();
         screen.getRealMetrics(m);
-        row(c, "Pantalla", m.widthPixels + " × " + m.heightPixels + " · " + m.densityDpi + " ppp · " + Math.round(screen.getRefreshRate()) + " Hz", null);
-        c = card(list);
-        row(c, "Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")", null);
+        tiles(list, "Pantalla", m.widthPixels + " × " + m.heightPixels + "\n" + Math.round(screen.getRefreshRate()) + " Hz",
+            "Núcleos", Runtime.getRuntime().availableProcessors() + "\n" + Build.SUPPORTED_ABIS[0]);
+
+        LinearLayout c = card(list);
+        row(c, "Versión de Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")", null);
         row(c, "Parche de seguridad", Build.VERSION.SECURITY_PATCH, null);
-        row(c, "Compilación", Build.DISPLAY, null);
+        row(c, "Número de compilación", Build.DISPLAY, null);
         row(c, "Kernel", System.getProperty("os.version"), null);
         long min = SystemClock.elapsedRealtime() / 60000;
         row(c, "Tiempo encendido", (min / 60) + " h " + (min % 60) + " min", null);
@@ -184,7 +371,7 @@ public class SettingsActivity extends Activity {
 
     private void bar(LinearLayout card, float part) {
         FrameLayout track = new FrameLayout(this);
-        track.setBackground(Anim.box(0x33FFFFFF, dp(6)));
+        track.setBackground(Anim.box(LINE, dp(6)));
         View fill = new View(this);
         fill.setBackground(Anim.box(0xFF2F8CFF, dp(6)));
         track.addView(fill, new FrameLayout.LayoutParams(-1, -1));
