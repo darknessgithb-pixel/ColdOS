@@ -1,191 +1,254 @@
 package dev.coldos.motion;
-
-import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
-import androidx.dynamicanimation.animation.DynamicAnimation;
-import androidx.dynamicanimation.animation.SpringAnimation;
-import androidx.dynamicanimation.animation.SpringForce;
+import androidx.dynamicanimation.animation.*;
+import android.app.Activity;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.os.Build;
+import android.os.Bundle;
+import java.util.ArrayList;
 
 public class MainActivity extends Activity {
-    private FrameLayout root;
-    private GridLayout grid;
-    private TextView window;
-    private View source;
-    private final GradientDrawable windowBg = new GradientDrawable();
-    private SpringAnimation sx, sy, tx, ty;
-    private boolean closing;
+    static class Icon extends View {
+        int page, slot, color;
+        Icon(Context c) { super(c); }
+    }
+    private final ArrayList<Icon> icons = new ArrayList<>();
+    private final ArrayList<Integer> recentApps = new ArrayList<>();
+    private FrameLayout root, home;
+    private TextView dots;
+    private AppWindow window;
+    private Recents recents;
+    private Panel notes, control, panel;
+    private Anim scroll;
+    private int pages = 1, slop;
+    private Icon dragged;
 
     private float dp(float v) { return v * getResources().getDisplayMetrics().density; }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.preferredRefreshRate = 120f;
-        getWindow().setAttributes(lp);
+        WindowManager.LayoutParams wl = getWindow().getAttributes();
+        wl.preferredRefreshRate = 120f;
+        getWindow().setAttributes(wl);
+        slop = ViewConfiguration.get(this).getScaledTouchSlop();
 
-        root = new FrameLayout(this);
+        root = new FrameLayout(this) {
+            @Override public boolean onInterceptTouchEvent(MotionEvent e) { return gesture(e, true); }
+            @Override public boolean onTouchEvent(MotionEvent e) { gesture(e, false); return true; }
+        };
         root.setBackgroundColor(Color.parseColor("#07131F"));
-        grid = new GridLayout(this);
-        grid.setColumnCount(4);
-        String[] colors = {"#9BE7FF", "#4CC3F1", "#2A7FD4", "#5B6CE8",
-                           "#7FE3CF", "#2BB3B1", "#B9C8FF", "#E8F6FF"};
-        for (String c : colors) addIcon(Color.parseColor(c));
-        FrameLayout.LayoutParams g = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        g.bottomMargin = (int) dp(96);
-        root.addView(grid, g);
+        home = new FrameLayout(this);
+        root.addView(home);
+        dots = new TextView(this);
+        dots.setTextColor(Color.WHITE);
+        dots.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        dl.bottomMargin = (int) dp(56);
+        home.addView(dots, dl);
+        scroll = new Anim(0.002f, v -> place());
 
-        window = new TextView(this);
-        window.setText("Desliza hacia arriba para cerrar");
-        window.setTextColor(Color.parseColor("#07131F"));
-        window.setTextSize(18);
-        window.setGravity(Gravity.CENTER);
-        window.setBackground(windowBg);
-        window.setPivotX(0);
-        window.setPivotY(0);
-        window.setVisibility(View.INVISIBLE);
-        root.addView(window, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(root);
+        String[] colors = {"#9BE7FF", "#4CC3F1", "#2A7FD4", "#5B6CE8", "#7FE3CF", "#2BB3B1",
+                           "#B9C8FF", "#E8F6FF", "#8FA8FF", "#63D4E8", "#3E63C9", "#C5F2EA"};
+        for (int i = 0; i < colors.length; i++) addIcon(Color.parseColor(colors[i]), i);
+        for (int i = 0; i < 4; i++) recentApps.add(icons.get(i).color);
 
-        sx = spring(window, DynamicAnimation.SCALE_X);
-        sy = spring(window, DynamicAnimation.SCALE_Y);
-        tx = spring(window, DynamicAnimation.TRANSLATION_X);
-        ty = spring(window, DynamicAnimation.TRANSLATION_Y);
-        sx.addUpdateListener((a, value, velocity) -> round());
-        sx.addEndListener((a, canceled, value, velocity) -> {
-            if (canceled) return;
-            window.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
-            if (closing) {
-                window.setVisibility(View.INVISIBLE);
-                source.setAlpha(1);
+        notes = new Panel(this, false, this::blur);
+        control = new Panel(this, true, this::blur);
+        recents = new Recents(this, recentApps);
+        window = new AppWindow(this);
+        root.addView(notes); root.addView(control); root.addView(recents); root.addView(window);
+        recents.opener = (color, x, y, w, h) -> {
+            for (Icon i : icons) if (i.color == color) {
+                scroll.set(i.page);
+                remember(color);
+                window.open(i, color, x, y, w, h);
+                return;
             }
-        });
-        dragToClose();
+        };
+        setContentView(root);
+        root.post(this::place);
     }
 
-    private SpringAnimation spring(View v, DynamicAnimation.ViewProperty p) {
-        SpringAnimation a = new SpringAnimation(v, p);
-        a.setSpring(new SpringForce());
-        return a;
+    private void remember(int color) {
+        recentApps.remove(Integer.valueOf(color));
+        recentApps.add(0, color);
     }
 
-    private void go(SpringAnimation a, float to, float damping, float stiffness, float velocity) {
-        a.getSpring().setDampingRatio(damping).setStiffness(stiffness);
-        if (!a.isRunning()) a.setStartVelocity(velocity);
-        a.animateToFinalPosition(to);
+    private void blur() {
+        if (Build.VERSION.SDK_INT < 31 || notes == null || control == null) return;
+        float r = Math.max(notes.p.get(), control.p.get()) * dp(20);
+        home.setRenderEffect(r > 1 ? RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP) : null);
     }
 
-    private void round() {
-        float s = Math.max(window.getScaleX(), 0.1f);
-        windowBg.setCornerRadius(dp(18) / s + dp(10) * s);
+    private float slotX(int slot) { return (slot % 4) * root.getWidth() / 4f + (root.getWidth() / 4f - dp(64)) / 2; }
+    private float slotY(int slot) { return dp(110) + (slot / 4) * dp(100); }
+
+    private void place() {
+        if (root.getWidth() == 0) return;
+        for (Icon i : icons) {
+            if (i == dragged) continue;
+            float d = i.page - scroll.get();
+            i.setTranslationX(slotX(i.slot) + d * root.getWidth() * (1 + (i.slot / 4) * 0.08f));
+            i.setTranslationY(slotY(i.slot));
+            i.setAlpha(Math.max(0, 1 - Math.abs(d) * 0.5f));
+        }
+        StringBuilder s = new StringBuilder();
+        for (int p = 0; p < pages; p++) s.append(p == Math.round(scroll.get()) ? "●  " : "○  ");
+        dots.setText(s.toString().trim());
     }
 
-    private void addIcon(int color) {
-        View icon = new View(this);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(18));
-        icon.setBackground(bg);
-        GridLayout.LayoutParams p = new GridLayout.LayoutParams();
-        p.width = p.height = (int) dp(64);
-        p.setMargins((int) dp(11), (int) dp(14), (int) dp(11), (int) dp(14));
-        grid.addView(icon, p);
-
-        SpringAnimation px = spring(icon, DynamicAnimation.SCALE_X);
-        SpringAnimation py = spring(icon, DynamicAnimation.SCALE_Y);
+    private void addIcon(int color, int slot) {
+        Icon icon = new Icon(this);
+        icon.color = color;
+        icon.slot = slot;
+        icon.setBackground(Anim.box(color, dp(18)));
+        home.addView(icon, new FrameLayout.LayoutParams((int) dp(64), (int) dp(64)));
+        icons.add(icon);
+        Anim press = new Anim(0.002f, v -> { icon.setScaleX(v); icon.setScaleY(v); });
+        press.set(1);
+        float[] down = new float[2];
+        float[] last = new float[2];
+        int[] edge = {0};
+        Runnable flip = new Runnable() {
+            public void run() {
+                int page = Math.round(scroll.get()) + edge[0];
+                if (page == pages && hasOthers(pages - 1)) pages++;
+                if (page >= 0 && page < pages) {
+                    scroll.to(page, 0.9f, 250, 0);
+                    icon.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                }
+                icon.postDelayed(this, 700);
+            }
+        };
+        Runnable lift = () -> {
+            dragged = icon;
+            icon.bringToFront();
+            icon.getParent().requestDisallowInterceptTouchEvent(true);
+            icon.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            press.to(1.18f, 0.7f, 500, 0);
+        };
         icon.setOnTouchListener((v, e) -> {
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_MOVE) return true;
-            float to = action == MotionEvent.ACTION_DOWN ? 0.94f : 1f;
-            go(px, to, 0.90f, 900f, 0);
-            go(py, to, 0.90f, 900f, 0);
-            if (action == MotionEvent.ACTION_UP && e.getX() >= 0 && e.getX() <= v.getWidth()
-                    && e.getY() >= 0 && e.getY() <= v.getHeight()) open(v, color);
+            int a = e.getActionMasked();
+            float x = e.getRawX(), y = e.getRawY();
+            if (a == MotionEvent.ACTION_DOWN) {
+                down[0] = last[0] = x; down[1] = last[1] = y;
+                press.to(0.94f, 0.9f, 900, 0);
+                v.postDelayed(lift, 350);
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                if (dragged == icon) {
+                    v.setTranslationX(v.getTranslationX() + x - last[0]);
+                    v.setTranslationY(v.getTranslationY() + y - last[1]);
+                    float cx = v.getTranslationX() + v.getWidth() / 2f;
+                    int side = cx > root.getWidth() - dp(36) ? 1 : cx < dp(36) ? -1 : 0;
+                    if (side != edge[0]) {
+                        edge[0] = side;
+                        v.removeCallbacks(flip);
+                        if (side != 0) v.postDelayed(flip, 400);
+                    }
+                } else if (Math.hypot(x - down[0], y - down[1]) > slop) v.removeCallbacks(lift);
+                last[0] = x; last[1] = y;
+            } else {
+                v.removeCallbacks(lift);
+                v.removeCallbacks(flip);
+                edge[0] = 0;
+                press.to(1, 0.9f, 900, 0);
+                if (dragged == icon) drop(icon);
+                else if (a == MotionEvent.ACTION_UP && Math.hypot(x - down[0], y - down[1]) <= slop) {
+                    remember(color);
+                    window.open(icon, color, v.getTranslationX(), v.getTranslationY(), v.getWidth(), v.getHeight());
+                }
+            }
             return true;
         });
     }
 
-    private void cancelAll() { sx.cancel(); sy.cancel(); tx.cancel(); ty.cancel(); }
+    private boolean hasOthers(int page) {
+        for (Icon i : icons) if (i != dragged && i.page == page) return true;
+        return false;
+    }
 
-    private void open(View icon, int color) {
-        boolean same = window.getVisibility() == View.VISIBLE && source == icon;
-        if (!same) {
-            cancelAll();
-            if (source != null) source.setAlpha(1);
-            source = icon;
-            window.setTranslationX(grid.getLeft() + icon.getLeft());
-            window.setTranslationY(grid.getTop() + icon.getTop());
-            window.setScaleX((float) icon.getWidth() / root.getWidth());
-            window.setScaleY((float) icon.getHeight() / root.getHeight());
-            windowBg.setColor(color);
-            round();
-            window.setVisibility(View.VISIBLE);
-            icon.setAlpha(0);
+    private void drop(Icon icon) {
+        int col = (int) ((icon.getTranslationX() + icon.getWidth() / 2f) / (root.getWidth() / 4f));
+        int row = Math.round((icon.getTranslationY() - dp(110)) / dp(100));
+        int slot = Math.max(0, Math.min(4, row)) * 4 + Math.max(0, Math.min(3, col));
+        int page = Math.round(scroll.get());
+        for (Icon o : icons) if (o != icon && o.page == page && o.slot == slot) {
+            o.page = icon.page;
+            o.slot = icon.slot;
         }
-        expand(0, 0);
-    }
-
-    private void expand(float vx, float vy) {
-        closing = false;
-        go(tx, 0, 0.85f, 380f, vx);
-        go(ty, 0, 0.85f, 380f, vy);
-        go(sx, 1, 0.85f, 380f, 0);
-        go(sy, 1, 0.85f, 380f, 0);
-    }
-
-    private void close(float vx, float vy) {
-        closing = true;
-        go(tx, grid.getLeft() + source.getLeft(), 0.80f, 300f, vx);
-        go(ty, grid.getTop() + source.getTop(), 0.80f, 300f, vy);
-        go(sx, (float) source.getWidth() / root.getWidth(), 0.80f, 300f, vy / root.getHeight());
-        go(sy, (float) source.getHeight() / root.getHeight(), 0.80f, 300f, vy / root.getHeight());
-    }
-
-    private static float clamp(float v) { return Math.max(0.2f, Math.min(1f, v)); }
-
-    private void dragToClose() {
-        window.setOnTouchListener(new View.OnTouchListener() {
-            private VelocityTracker tracker;
-            private final int[] origin = new int[2];
-            private float downY, localX, localY, startSx, startSy;
-
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                root.getLocationOnScreen(origin);
-                float x = e.getRawX() - origin[0], y = e.getRawY() - origin[1];
-                int action = e.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    cancelAll();
-                    tracker = VelocityTracker.obtain();
-                    downY = y;
-                    startSx = v.getScaleX();
-                    startSy = v.getScaleY();
-                    localX = (x - v.getTranslationX()) / startSx;
-                    localY = (y - v.getTranslationY()) / startSy;
-                }
-                MotionEvent raw = MotionEvent.obtain(e);
-                raw.setLocation(x, y);
-                tracker.addMovement(raw);
-                raw.recycle();
-                if (action == MotionEvent.ACTION_MOVE) {
-                    float d = (y - downY) / root.getHeight();
-                    v.setScaleX(clamp(startSx + d));
-                    v.setScaleY(clamp(startSy + d));
-                    v.setTranslationX(x - localX * v.getScaleX());
-                    v.setTranslationY(y - localY * v.getScaleY());
-                    round();
-                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                    tracker.computeCurrentVelocity(1000);
-                    float vx = tracker.getXVelocity(), vy = tracker.getYVelocity();
-                    tracker.recycle();
-                    boolean tap = Math.abs(y - downY) < dp(8);
-                    if (!tap && (vy < -dp(300) || (vy < dp(300) && v.getScaleX() < 0.7f))) close(vx, vy);
-                    else expand(vx, vy);
-                }
-                return true;
-            }
+        icon.page = page;
+        icon.slot = slot;
+        scroll.to(page, 0.9f, 300, 0);
+        SpringAnimation x = new SpringAnimation(icon, DynamicAnimation.TRANSLATION_X, slotX(slot));
+        SpringAnimation y = new SpringAnimation(icon, DynamicAnimation.TRANSLATION_Y, slotY(slot));
+        x.getSpring().setDampingRatio(0.75f).setStiffness(450);
+        y.getSpring().setDampingRatio(0.75f).setStiffness(450);
+        y.addEndListener((an, c, v, vel) -> {
+            dragged = null;
+            while (pages > 1 && !hasOthers(pages - 1)) pages--;
+            scroll.to(Math.min(Math.round(scroll.get()), pages - 1), 0.9f, 300, 0);
+            place();
         });
+        x.start(); y.start();
+    }
+
+    private float x0, y0, start;
+    private int mode;
+    private VelocityTracker tracker;
+
+    private boolean gesture(MotionEvent e, boolean intercept) {
+        if (window.getVisibility() == View.VISIBLE || recents.isOpen() || dragged != null) return false;
+        float x = e.getX(), y = e.getY();
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            if (intercept || tracker == null) { x0 = x; y0 = y; mode = 0; tracker = VelocityTracker.obtain(); }
+            if (intercept) tracker.addMovement(e);
+            return false;
+        }
+        if (tracker == null) return false;
+        tracker.addMovement(e);
+        float dx = x - x0, dy = y - y0;
+        if (a == MotionEvent.ACTION_MOVE && mode == 0 && Math.hypot(dx, dy) > slop) {
+            if (notes.p.get() > 0.5f || control.p.get() > 0.5f) {
+                mode = 3;
+                panel = notes.p.get() > 0.5f ? notes : control;
+                start = panel.p.get();
+            } else if (Math.abs(dx) > Math.abs(dy)) {
+                mode = 1;
+                start = scroll.get();
+            } else if (dy > 0) {
+                mode = 2;
+                panel = x0 < root.getWidth() / 2f ? notes : control;
+                start = 0;
+            } else mode = 4;
+        }
+        if (a == MotionEvent.ACTION_MOVE) {
+            if (mode == 1) {
+                float s = start - dx / root.getWidth();
+                if (s < 0) s *= 0.3f;
+                if (s > pages - 1) s = pages - 1 + (s - pages + 1) * 0.3f;
+                scroll.set(s);
+            }
+            if (mode == 2 || mode == 3) panel.p.set(Math.max(0, Math.min(1, start + dy / dp(300))));
+        } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            tracker.computeCurrentVelocity(1000);
+            float vx = tracker.getXVelocity(), vy = tracker.getYVelocity();
+            if (mode == 1) {
+                int page = Math.round(scroll.get() - vx / (root.getWidth() * 5f));
+                scroll.to(Math.max(0, Math.min(pages - 1, page)), 0.9f, 300, -vx / root.getWidth());
+            }
+            if (mode == 2 || mode == 3) {
+                boolean open = vy > dp(300) || (vy > -dp(300) && panel.p.get() > 0.5f);
+                panel.p.to(open ? 1 : 0, 0.85f, 450, vy / dp(300));
+            }
+            if (mode == 4 && dy < -dp(60)) recents.open();
+            mode = 0;
+        }
+        return mode != 0;
     }
 }
