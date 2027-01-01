@@ -70,8 +70,26 @@ public class MainActivity extends Activity {
                 return;
             }
         };
+        TextView button = new TextView(this);
+        button.setText("Recientes");
+        button.setTextColor(Color.WHITE);
+        button.setPadding((int) dp(22), (int) dp(10), (int) dp(22), (int) dp(10));
+        button.setBackground(Anim.box(0x33FFFFFF, dp(24)));
+        button.setOnClickListener(v -> recents.open());
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bp.bottomMargin = (int) dp(96);
+        home.addView(button, bp);
         setContentView(root);
         root.post(this::place);
+    }
+
+    /** Pantalla completa: los gestos llegan a la app y no al sistema a la primera. */
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
     }
 
     private void remember(int color) {
@@ -228,6 +246,7 @@ public class MainActivity extends Activity {
             } else mode = 4;
         }
         if (a == MotionEvent.ACTION_MOVE) {
+            if (mode == 4 && dy < -dp(60)) recents.open();
             if (mode == 1) {
                 float s = start - dx / root.getWidth();
                 if (s < 0) s *= 0.3f;
@@ -249,7 +268,6 @@ public class MainActivity extends Activity {
                 boolean open = vy > dp(300) || (vy > -dp(300) && panel.p.get() > 0.5f);
                 panel.p.to(open ? 1 : 0, 0.85f, 450, vy / dp(300));
             }
-            if (mode == 4 && dy < -dp(60)) recents.open();
             mode = 0;
         }
         return mode != 0 && mode != 5;
