@@ -14,6 +14,8 @@ class Panel extends FrameLayout {
     private final float d = getResources().getDisplayMetrics().density;
     private final FrameLayout box;
     private final int width, cell, gap;
+    private final java.util.ArrayList<View> cards = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Runnable> dismiss = new java.util.ArrayList<>();
 
     Panel(Context c, boolean control, Runnable blur) {
         super(c);
@@ -88,49 +90,72 @@ class Panel extends FrameLayout {
         });
     }
 
-    private FrameLayout tile(int icon, String label, int x, int y, int w, boolean active) {
+    private LayoutParams at(int w, int h, int gravity, float l, float t, float r, float b) {
+        LayoutParams lp = new LayoutParams(w, h, gravity);
+        lp.setMargins((int) (l * d), (int) (t * d), (int) (r * d), (int) (b * d));
+        return lp;
+    }
+
+    private void tile(int icon, String label, int x, int y, int w, boolean active) {
+        boolean wide = w > cell;
         FrameLayout t = new FrameLayout(getContext());
-        GradientDrawable bg = Anim.box(active ? ON : OFF, cell / 2f);
+        GradientDrawable bg = Anim.box(!wide && active ? ON : OFF, cell / 2f);
         t.setBackground(bg);
         t.setSelected(active);
-        int size = (int) (26 * d);
-        boolean wide = w > cell;
-        LayoutParams il = new LayoutParams(size, size, wide ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
-        if (wide) il.leftMargin = (int) (22 * d);
-        t.addView(new Glyph(getContext(), icon), il);
-        if (wide) {
-            LayoutParams tl = new LayoutParams(-2, -2, Gravity.CENTER_VERTICAL);
-            tl.leftMargin = (int) (60 * d);
-            t.addView(text(label, 14), tl);
-        }
         t.setContentDescription(label);
+        int size = (int) (26 * d);
+        Glyph g = new Glyph(getContext(), icon);
+        GradientDrawable color = bg;
+        TextView status = null;
+        if (wide) {
+            FrameLayout badge = new FrameLayout(getContext());
+            color = Anim.box(active ? ON : OFF, cell);
+            badge.setBackground(color);
+            badge.addView(g, new LayoutParams(size, size, Gravity.CENTER));
+            int b = cell - (int) (20 * d);
+            t.addView(badge, at(b, b, Gravity.CENTER_VERTICAL, 10, 0, 0, 0));
+            TextView name = text(label, 14);
+            name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            status = text(active ? "Activado" : "Desactivado", 11);
+            status.setTextColor(0x99FFFFFF);
+            LinearLayout words = new LinearLayout(getContext());
+            words.setOrientation(LinearLayout.VERTICAL);
+            words.addView(name);
+            words.addView(status);
+            t.addView(words, at(-2, -2, Gravity.CENTER_VERTICAL, cell / d - 2, 0, 0, 0));
+        } else t.addView(g, new LayoutParams(size, size, Gravity.CENTER));
+        GradientDrawable target = color;
+        TextView state = status;
+        Anim pop = new Anim(0.002f, k -> { g.setScaleX(k); g.setScaleY(k); });
         t.setOnClickListener(v -> {
             v.setSelected(!v.isSelected());
-            android.animation.ValueAnimator a = android.animation.ValueAnimator.ofArgb(bg.getColor().getDefaultColor(), v.isSelected() ? ON : OFF);
-            a.addUpdateListener(an -> bg.setColor((int) an.getAnimatedValue()));
-            a.setDuration(220).start();
+            android.animation.ValueAnimator a = android.animation.ValueAnimator.ofArgb(
+                target.getColor().getDefaultColor(), v.isSelected() ? ON : OFF);
+            a.addUpdateListener(an -> target.setColor((int) an.getAnimatedValue()));
+            a.setDuration(200).start();
+            if (state != null) state.setText(v.isSelected() ? "Activado" : "Desactivado");
+            pop.set(0.6f);
+            pop.to(1, 0.45f, 600, 0);
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
         });
         squish(t);
         add(t, x, y, w, cell);
-        return t;
     }
 
     private void slider(int icon, int x, int y, float start) {
         int h = cell * 2 + gap;
         FrameLayout s = new FrameLayout(getContext());
-        s.setBackground(Anim.box(OFF, cell / 2.6f));
+        s.setBackground(Anim.box(OFF, cell / 2.4f));
         s.setClipToOutline(true);
         View fill = new View(getContext());
-        fill.setBackgroundColor(0xE6DDF1FF);
+        fill.setBackgroundColor(0xF2FFFFFF);
         s.addView(fill, new LayoutParams(-1, h, Gravity.BOTTOM));
         fill.setTranslationY(h * (1 - start));
         int size = (int) (26 * d);
-        LayoutParams il = new LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        il.bottomMargin = (int) (18 * d);
         Glyph g = new Glyph(getContext(), icon);
-        g.setBackground(Anim.box(0x662F8CFF, size));
-        s.addView(g, il);
+        s.addView(g, at(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, 0, 0, 18));
+        float covered = 34 * d / h;
+        g.color(start > covered ? 0xFF1B4F8F : Color.WHITE);
         Anim stretch = new Anim(0.002f, k -> { s.setScaleY(1 + k); s.setScaleX(1 - k * 0.6f); });
         float[] down = new float[2];
         s.setOnTouchListener((v, e) -> {
@@ -141,11 +166,12 @@ class Panel extends FrameLayout {
                 down[1] = 1 - fill.getTranslationY() / h;
             }
             float level = down[1] + (down[0] - e.getRawY()) / h;
-            fill.setTranslationY(h * (1 - Math.max(0, Math.min(1, level))));
+            float shown = Math.max(0, Math.min(1, level));
+            fill.setTranslationY(h * (1 - shown));
+            g.color(shown > covered ? 0xFF1B4F8F : Color.WHITE);
             if (a == MotionEvent.ACTION_MOVE) {
-                float over = level > 1 ? level - 1 : level < 0 ? -level : 0;
                 v.setPivotY(level < 0 ? 0 : h);
-                stretch.set(Math.min(0.12f, over * 0.15f));
+                stretch.set(Math.min(0.12f, Math.abs(level - shown) * 0.15f));
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) stretch.to(0, 0.45f, 500, 0);
             return true;
@@ -153,45 +179,99 @@ class Panel extends FrameLayout {
         add(s, x, y, cell, h);
     }
 
+    private void media(int x, int y, int side) {
+        FrameLayout m = new FrameLayout(getContext());
+        m.setBackground(Anim.box(OFF, 34 * d));
+        View cover = new View(getContext());
+        GradientDrawable art = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF7FE3CF, 0xFF5B6CE8});
+        art.setCornerRadius(12 * d);
+        cover.setBackground(art);
+        m.addView(cover, at((int) (42 * d), (int) (42 * d), Gravity.TOP, 16, 16, 0, 0));
+        m.addView(text("Sin reproducir", 13), at(-2, -2, Gravity.TOP, 16, 68, 0, 0));
+        int[] kinds = {10, 11, 12};
+        int[] sides = {Gravity.LEFT, Gravity.CENTER_HORIZONTAL, Gravity.RIGHT};
+        for (int i = 0; i < 3; i++) {
+            Glyph g = new Glyph(getContext(), kinds[i]);
+            g.setPadding(0, 0, 0, 0);
+            if (i == 1) g.setOnClickListener(v -> {
+                v.setSelected(!v.isSelected());
+                ((Glyph) v).kind(v.isSelected() ? 16 : 11);
+            });
+            g.setClickable(true);
+            squish(g);
+            m.addView(g, at((int) (28 * d), (int) (28 * d), Gravity.BOTTOM | sides[i], 20, 0, 20, 16));
+        }
+        add(m, x, y, side, side);
+    }
+
     private void controls() {
         int top = (int) (96 * d), step = cell + gap, half = cell * 2 + gap;
+        int[] actions = {14, 13};
+        for (int i = 0; i < 2; i++) {
+            Glyph g = new Glyph(getContext(), actions[i]);
+            squish(g);
+            g.setClickable(true);
+            add(g, width - (int) ((66 - 40 * i) * d), (int) (24 * d), (int) (24 * d), (int) (24 * d));
+        }
         tile(0, "Wi-Fi", 0, top, half, true);
-        tile(1, "Datos", 0, top + step, half, false);
-        TextView media = text("Sin reproducir\n\n◀◀     ▶     ▶▶", 15);
-        media.setGravity(Gravity.CENTER);
-        media.setBackground(Anim.box(OFF, 30 * d));
-        squish(media);
-        media.setClickable(true);
-        add(media, step * 2, top, half, half);
-        slider(8, 0, top + step * 2, 0.65f);
-        slider(9, step, top + step * 2, 0.4f);
-        String[] names = {"Bluetooth", "Linterna", "No molestar", "Avión", "Rotación", "Batería"};
-        for (int i = 0; i < 4; i++)
-            tile(i + 2, names[i], step * (2 + i % 2), top + step * (2 + i / 2), cell, i == 0);
-        tile(6, names[4], 0, top + step * 4, half, false);
-        tile(7, names[5], step * 2, top + step * 4, half, false);
+        tile(1, "Datos móviles", 0, top + step, half, false);
+        media(step * 2, top, half);
+        tile(2, "Bluetooth", 0, top + step * 2, cell, true);
+        tile(3, "Linterna", step, top + step * 2, cell, false);
+        tile(4, "No molestar", 0, top + step * 3, cell, false);
+        tile(5, "Avión", step, top + step * 3, cell, false);
+        slider(8, step * 2, top + step * 2, 0.65f);
+        slider(9, step * 3, top + step * 2, 0.4f);
+        int[] icons = {6, 7, 17, 18};
+        String[] names = {"Rotación", "Ahorro de batería", "Ubicación", "Captura"};
+        for (int i = 0; i < 4; i++) tile(icons[i], names[i], step * i, top + step * 4, cell, false);
     }
 
     private void notifications() {
-        String[][] items = {{"Mensajes", "¿Quedamos luego?"}, {"Descargas", "app-release.apk completada"},
-                            {"Reloj", "Alarma a las 7:00"}, {"Sistema", "Actualización lista"}};
+        String[][] items = {{"Mensajes · ahora", "Alex", "¿Quedamos luego?"},
+                            {"Descargas · 2 min", "Descarga completada", "app-release.apk"},
+                            {"Reloj · 1 h", "Alarma", "Mañana a las 7:00"},
+                            {"Sistema · 3 h", "Actualización lista", "Toca para ver los cambios"}};
         int[] colors = {0xFF37C871, 0xFF2F8CFF, 0xFFFF9F43, 0xFF8E7BFF};
-        int h = (int) (82 * d);
+        int h = (int) (92 * d), top = (int) (100 * d), step = h + (int) (8 * d);
         for (int i = 0; i < items.length; i++) {
             FrameLayout card = new FrameLayout(getContext());
-            card.setBackground(Anim.box(0x3DFFFFFF, 28 * d));
+            card.setBackground(Anim.box(0x3DFFFFFF, 30 * d));
             View dot = new View(getContext());
-            dot.setBackground(Anim.box(colors[i], 14 * d));
-            LayoutParams dl = new LayoutParams((int) (42 * d), (int) (42 * d), Gravity.CENTER_VERTICAL);
-            dl.leftMargin = (int) (16 * d);
-            card.addView(dot, dl);
-            LayoutParams tl = new LayoutParams(-2, -2, Gravity.CENTER_VERTICAL);
-            tl.leftMargin = (int) (72 * d);
-            card.addView(text(items[i][0] + "\n" + items[i][1], 15), tl);
+            dot.setBackground(Anim.box(colors[i], 13 * d));
+            card.addView(dot, at((int) (40 * d), (int) (40 * d), Gravity.CENTER_VERTICAL, 16, 0, 0, 0));
+            TextView app = text(items[i][0], 11);
+            app.setTextColor(0x99FFFFFF);
+            card.addView(app, at(-2, -2, Gravity.TOP, 70, 14, 0, 0));
+            TextView title = text(items[i][1], 15);
+            title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            card.addView(title, at(-2, -2, Gravity.TOP, 70, 32, 0, 0));
+            card.addView(text(items[i][2], 13), at(-2, -2, Gravity.TOP, 70, 56, 0, 0));
             swipe(card);
-            add(card, 0, (int) (100 * d) + i * (h + (int) (8 * d)), width, h);
+            cards.add(card);
+            add(card, 0, top + i * step, width, h);
         }
+        TextView clear = text("✕", 20);
+        clear.setGravity(Gravity.CENTER);
+        clear.setBackground(Anim.box(OFF, 30 * d));
+        squish(clear);
+        clear.setOnClickListener(v -> {
+            for (int i = 0; i < dismiss.size(); i++) v.postDelayed(dismiss.get(i), i * 60L);
+        });
+        add(clear, (width - (int) (56 * d)) / 2, top + items.length * step + (int) (8 * d), (int) (56 * d), (int) (56 * d));
     }
+
+    /** ¿Empieza el gesto sobre una notificación? */
+    boolean onCard(float x, float y) {
+        for (View c : cards) {
+            float l = box.getLeft() + c.getLeft(), t = box.getTop() + c.getTop();
+            if (c.getVisibility() == VISIBLE && x >= l && x <= l + c.getWidth() && y >= t && y <= t + c.getHeight()) return true;
+        }
+        return false;
+    }
+
+    /** Evita un búfer extra en cada fotograma al cambiar la opacidad. */
+    @Override public boolean hasOverlappingRendering() { return false; }
 
     private void swipe(View card) {
         SpringAnimation x = new SpringAnimation(card, DynamicAnimation.TRANSLATION_X, 0);
@@ -211,6 +291,7 @@ class Panel extends FrameLayout {
                 new SpringAnimation(other, DynamicAnimation.TRANSLATION_Y, 0).start();
             }
         });
+        dismiss.add(() -> { if (card.getVisibility() == VISIBLE) x.animateToFinalPosition(width * 1.3f); });
         float[] down = new float[1];
         VelocityTracker[] t = new VelocityTracker[1];
         card.setOnTouchListener((v, e) -> {

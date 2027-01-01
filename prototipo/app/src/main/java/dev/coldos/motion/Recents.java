@@ -26,6 +26,7 @@ class Recents extends FrameLayout {
         show = new Anim(0.002f, v -> layoutCards());
         focus = new Anim(0.002f, v -> layoutCards());
     }
+    @Override public boolean hasOverlappingRendering() { return false; }
     private float dp(float v) { return v * getResources().getDisplayMetrics().density; }
     boolean isOpen() { return getVisibility() == VISIBLE; }
 

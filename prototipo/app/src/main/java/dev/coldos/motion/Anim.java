@@ -18,6 +18,7 @@ class Anim {
         a.setMinimumVisibleChange(precision);
         a.addUpdateListener((x, v, vel) -> f.accept(v));
     }
+    void onEnd(Runnable r) { a.addEndListener((x, canceled, v, vel) -> { if (!canceled) r.run(); }); }
     float get() { return h.getValue(); }
     void set(float v) { a.cancel(); h.setValue(v); f.accept(v); }
     void to(float end, float damping, float stiffness, float velocity) {

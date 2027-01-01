@@ -6,15 +6,25 @@ import android.view.View;
 
 /** Iconos dibujados a mano en una rejilla de 24x24. */
 class Glyph extends View {
-    private final int kind;
+    private int kind;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     Glyph(Context c, int kind) {
         super(c);
         this.kind = kind;
         p.setColor(Color.WHITE);
-        p.setStrokeWidth(2);
+        p.setStrokeWidth(1.9f);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
+    }
+    void kind(int k) { kind = k; invalidate(); }
+    void color(int c) { if (p.getColor() != c) { p.setColor(c); invalidate(); } }
+    private void solid(Canvas c, float... v) {
+        Path path = new Path();
+        path.moveTo(v[0], v[1]);
+        for (int i = 2; i < v.length; i += 2) path.lineTo(v[i], v[i + 1]);
+        path.close();
+        p.setStyle(Paint.Style.FILL_AND_STROKE);
+        c.drawPath(path, p);
     }
     private void line(Canvas c, float... v) {
         Path path = new Path();
@@ -50,6 +60,19 @@ class Glyph extends View {
                 ring(c, 12, 12, 4, 0, 360);
                 for (int i = 0; i < 8; i++) { line(c, 12, 2, 12, 4); c.rotate(45, 12, 12); }
                 break;
+            case 10: solid(c, 12, 12, 19, 7, 19, 17); solid(c, 5, 12, 12, 7, 12, 17); break;
+            case 11: solid(c, 8, 5, 19, 12, 8, 19); break;
+            case 12: solid(c, 5, 7, 12, 12, 5, 17); solid(c, 12, 7, 19, 12, 12, 17); break;
+            case 13: // ajustes
+                ring(c, 12, 12, 7, 0, 360); ring(c, 12, 12, 2.5f, 0, 360);
+                for (int i = 0; i < 8; i++) { line(c, 12, 2.5f, 12, 5); c.rotate(45, 12, 12); }
+                break;
+            case 14: line(c, 4, 20, 5, 15, 16, 4, 20, 8, 9, 19, 4, 20); break;
+            case 16: line(c, 9, 6, 9, 18); line(c, 15, 6, 15, 18); break;
+            case 17: // ubicación
+                line(c, 7, 13, 12, 21, 17, 13); ring(c, 12, 9, 6, 145, 250); ring(c, 12, 9, 2, 0, 360); break;
+            case 18: // captura
+                line(c, 4, 9, 4, 4, 9, 4); line(c, 15, 4, 20, 4, 20, 9); line(c, 20, 15, 20, 20, 15, 20); line(c, 9, 20, 4, 20, 4, 15); break;
             default: // volumen
                 line(c, 3, 9, 7, 9, 12, 5, 12, 19, 7, 15, 3, 15, 3, 9); ring(c, 12, 12, 5, -45, 90); ring(c, 12, 12, 9, -45, 90);
         }

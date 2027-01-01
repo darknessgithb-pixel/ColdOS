@@ -16,6 +16,7 @@ public class MainActivity extends Activity {
     static class Icon extends View {
         int page, slot, color;
         Icon(Context c) { super(c); }
+        @Override public boolean hasOverlappingRendering() { return false; }
     }
     private final ArrayList<Icon> icons = new ArrayList<>();
     private final ArrayList<Integer> recentApps = new ArrayList<>();
@@ -34,6 +35,10 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         WindowManager.LayoutParams wl = getWindow().getAttributes();
         wl.preferredRefreshRate = 120f;
+        for (Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) {
+            Display.Mode now = getWindowManager().getDefaultDisplay().getMode();
+            if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getRefreshRate() >= 119) wl.preferredDisplayModeId = m.getModeId();
+        }
         getWindow().setAttributes(wl);
         slop = ViewConfiguration.get(this).getScaledTouchSlop();
 
@@ -79,6 +84,12 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         bp.bottomMargin = (int) dp(96);
         home.addView(button, bp);
+        swap = new Anim(0.001f, t -> {
+            if (!swapping) return;
+            notes.setTranslationX(-t * root.getWidth());
+            control.setTranslationX((1 - t) * root.getWidth());
+        });
+        swap.onEnd(this::finishSwap);
         setContentView(root);
         root.post(this::place);
     }
@@ -97,15 +108,33 @@ public class MainActivity extends Activity {
         recentApps.add(0, color);
     }
 
+    private final Object[] effects = new Object[17];
+    private int blurLevel;
     private void blur() {
         if (Build.VERSION.SDK_INT < 31 || notes == null || control == null) return;
-        float r = Math.max(notes.p.get(), control.p.get()) * dp(32);
-        home.setRenderEffect(r > 1 ? RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP) : null);
+        int level = Math.round(Math.min(1, Math.max(0, Math.max(notes.p.get(), control.p.get()))) * 16);
+        if (level == blurLevel) return;
+        blurLevel = level;
+        if (level > 0 && effects[level] == null)
+            effects[level] = RenderEffect.createBlurEffect(level * dp(2), level * dp(2), Shader.TileMode.CLAMP);
+        home.setRenderEffect(level == 0 ? null : (RenderEffect) effects[level]);
+    }
+
+    private Anim swap;
+    private boolean swapping;
+    private void finishSwap() {
+        if (!swapping) return;
+        int keep = Math.round(swap.get());
+        swapping = false;
+        (keep == 0 ? control : notes).p.set(0);
+        notes.setTranslationX(0);
+        control.setTranslationX(0);
     }
 
     private float slotX(int slot) { return (slot % 4) * root.getWidth() / 4f + (root.getWidth() / 4f - dp(64)) / 2; }
     private float slotY(int slot) { return dp(110) + (slot / 4) * dp(100); }
 
+    private int dotsKey = -1;
     private void place() {
         if (root.getWidth() == 0) return;
         for (Icon i : icons) {
@@ -115,6 +144,9 @@ public class MainActivity extends Activity {
             i.setTranslationY(slotY(i.slot));
             i.setAlpha(Math.max(0, 1 - Math.abs(d) * 0.5f));
         }
+        int key = Math.round(scroll.get()) * 100 + pages;
+        if (key == dotsKey) return;
+        dotsKey = key;
         StringBuilder s = new StringBuilder();
         for (int p = 0; p < pages; p++) s.append(p == Math.round(scroll.get()) ? "●  " : "○  ");
         dots.setText(s.toString().trim());
@@ -233,9 +265,22 @@ public class MainActivity extends Activity {
         float dx = x - x0, dy = y - y0;
         if (a == MotionEvent.ACTION_MOVE && mode == 0 && Math.hypot(dx, dy) > slop) {
             if (notes.p.get() > 0.5f || control.p.get() > 0.5f) {
-                mode = Math.abs(dy) >= Math.abs(dx) ? 3 : 5;
-                panel = notes.p.get() > 0.5f ? notes : control;
-                start = panel.p.get();
+                if (swapping && Math.abs(dy) > Math.abs(dx)) finishSwap();
+                panel = control.p.get() > 0.5f && !swapping && notes.p.get() < 0.5f ? control : notes;
+                if (swapping || Math.abs(dx) > Math.abs(dy)) {
+                    if (!swapping && panel.onCard(x0, y0)) mode = 5;
+                    else {
+                        mode = 6;
+                        start = swapping ? swap.get() : panel == control ? 1 : 0;
+                        swapping = true;
+                        notes.p.set(1);
+                        control.p.set(1);
+                        swap.set(start);
+                    }
+                } else {
+                    mode = 3;
+                    start = panel.p.get();
+                }
             } else if (Math.abs(dx) > Math.abs(dy)) {
                 mode = 1;
                 start = scroll.get();
@@ -247,6 +292,12 @@ public class MainActivity extends Activity {
         }
         if (a == MotionEvent.ACTION_MOVE) {
             if (mode == 4 && dy < -dp(60)) recents.open();
+            if (mode == 6) {
+                float q = start - dx / root.getWidth();
+                if (q < 0) q *= 0.25f;
+                if (q > 1) q = 1 + (q - 1) * 0.25f;
+                swap.set(q);
+            }
             if (mode == 1) {
                 float s = start - dx / root.getWidth();
                 if (s < 0) s *= 0.3f;
@@ -260,6 +311,10 @@ public class MainActivity extends Activity {
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
             tracker.computeCurrentVelocity(1000);
             float vx = tracker.getXVelocity(), vy = tracker.getYVelocity();
+            if (mode == 6) {
+                int to = vx < -dp(300) ? 1 : vx > dp(300) ? 0 : swap.get() > 0.5f ? 1 : 0;
+                swap.to(to, 0.9f, 320, -vx / root.getWidth());
+            }
             if (mode == 1) {
                 int page = Math.round(scroll.get() - vx / (root.getWidth() * 5f));
                 scroll.to(Math.max(0, Math.min(pages - 1, page)), 0.9f, 300, -vx / root.getWidth());
