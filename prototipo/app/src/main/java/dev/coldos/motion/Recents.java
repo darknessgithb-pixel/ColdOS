@@ -14,6 +14,7 @@ class Recents extends FrameLayout {
     private final ArrayList<Integer> apps;
     private final Anim show, focus;
     private View lifted;
+    private boolean closing;
     private float lift;
     Opener opener;
 
@@ -41,15 +42,16 @@ class Recents extends FrameLayout {
             addView(cards.get(i), lp);
             cards.get(i).setElevation(dp(30 - i));
         }
+        closing = false;
         focus.set(0); show.set(0);
         setVisibility(VISIBLE);
         show.to(1, 0.82f, 320, 0);
     }
-    private void close() { show.to(0, 1f, 500, 0); }
+    private void close() { closing = true; show.to(0, 1f, 500, 0); }
 
     private void layoutCards() {
         float s = show.get();
-        if (s <= 0.002f) { setVisibility(INVISIBLE); return; }
+        if (closing && s <= 0.01f) { setVisibility(INVISIBLE); return; }
         setAlpha(Math.min(1, s));
         for (int i = 0; i < cards.size(); i++) {
             View card = cards.get(i);

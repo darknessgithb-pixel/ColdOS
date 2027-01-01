@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
 
     private void blur() {
         if (Build.VERSION.SDK_INT < 31 || notes == null || control == null) return;
-        float r = Math.max(notes.p.get(), control.p.get()) * dp(20);
+        float r = Math.max(notes.p.get(), control.p.get()) * dp(32);
         home.setRenderEffect(r > 1 ? RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP) : null);
     }
 
@@ -215,7 +215,7 @@ public class MainActivity extends Activity {
         float dx = x - x0, dy = y - y0;
         if (a == MotionEvent.ACTION_MOVE && mode == 0 && Math.hypot(dx, dy) > slop) {
             if (notes.p.get() > 0.5f || control.p.get() > 0.5f) {
-                mode = 3;
+                mode = Math.abs(dy) >= Math.abs(dx) ? 3 : 5;
                 panel = notes.p.get() > 0.5f ? notes : control;
                 start = panel.p.get();
             } else if (Math.abs(dx) > Math.abs(dy)) {
@@ -234,7 +234,10 @@ public class MainActivity extends Activity {
                 if (s > pages - 1) s = pages - 1 + (s - pages + 1) * 0.3f;
                 scroll.set(s);
             }
-            if (mode == 2 || mode == 3) panel.p.set(Math.max(0, Math.min(1, start + dy / dp(300))));
+            if (mode == 2 || mode == 3) {
+                float q = Math.max(0, start + dy / dp(300));
+                panel.p.set(q > 1 ? 1 + (q - 1) * 0.15f : q);
+            }
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
             tracker.computeCurrentVelocity(1000);
             float vx = tracker.getXVelocity(), vy = tracker.getYVelocity();
@@ -249,6 +252,6 @@ public class MainActivity extends Activity {
             if (mode == 4 && dy < -dp(60)) recents.open();
             mode = 0;
         }
-        return mode != 0;
+        return mode != 0 && mode != 5;
     }
 }

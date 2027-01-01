@@ -1,0 +1,57 @@
+package dev.coldos.motion;
+
+import android.content.Context;
+import android.graphics.*;
+import android.view.View;
+
+/** Iconos dibujados a mano en una rejilla de 24x24. */
+class Glyph extends View {
+    private final int kind;
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    Glyph(Context c, int kind) {
+        super(c);
+        this.kind = kind;
+        p.setColor(Color.WHITE);
+        p.setStrokeWidth(2);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+    }
+    private void line(Canvas c, float... v) {
+        Path path = new Path();
+        path.moveTo(v[0], v[1]);
+        for (int i = 2; i < v.length; i += 2) path.lineTo(v[i], v[i + 1]);
+        p.setStyle(Paint.Style.STROKE);
+        c.drawPath(path, p);
+    }
+    private void ring(Canvas c, float x, float y, float r, float from, float sweep) {
+        p.setStyle(Paint.Style.STROKE);
+        c.drawArc(x - r, y - r, x + r, y + r, from, sweep, false, p);
+    }
+    @Override protected void onDraw(Canvas c) {
+        c.scale(getWidth() / 24f, getHeight() / 24f);
+        switch (kind) {
+            case 0: // wifi
+                ring(c, 12, 18, 13, 230, 80); ring(c, 12, 18, 8, 230, 80); ring(c, 12, 18, 2, 0, 360); break;
+            case 1: // datos
+                line(c, 8, 19, 8, 5, 4, 9); line(c, 16, 5, 16, 19, 20, 15); break;
+            case 2: // bluetooth
+                line(c, 7, 7, 17, 17, 12, 21, 12, 3, 17, 7, 7, 17); break;
+            case 3: // linterna
+                line(c, 7, 3, 17, 3, 17, 7, 14, 10, 14, 21, 10, 21, 10, 10, 7, 7, 7, 3); break;
+            case 4: // no molestar
+                ring(c, 12, 12, 9, 0, 360); line(c, 8, 12, 16, 12); break;
+            case 5: // avión
+                line(c, 12, 3, 13, 10, 21, 15, 13, 14, 13, 19, 16, 21, 8, 21, 11, 19, 11, 14, 3, 15, 11, 10, 12, 3); break;
+            case 6: // rotación
+                ring(c, 12, 12, 8, 30, 290); line(c, 19, 3, 19, 8, 14, 8); break;
+            case 7: // batería
+                line(c, 7, 6, 17, 6, 17, 21, 7, 21, 7, 6); line(c, 10, 3, 14, 3); line(c, 12, 10, 10, 14, 14, 14, 12, 18); break;
+            case 8: // brillo
+                ring(c, 12, 12, 4, 0, 360);
+                for (int i = 0; i < 8; i++) { line(c, 12, 2, 12, 4); c.rotate(45, 12, 12); }
+                break;
+            default: // volumen
+                line(c, 3, 9, 7, 9, 12, 5, 12, 19, 7, 15, 3, 15, 3, 9); ring(c, 12, 12, 5, -45, 90); ring(c, 12, 12, 9, -45, 90);
+        }
+    }
+}
