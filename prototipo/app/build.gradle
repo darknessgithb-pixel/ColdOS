@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+android {
+    namespace 'dev.coldos.motion'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.coldos.motion'
+        minSdk 26
+        targetSdk 35
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '0.1'
+    }
+    signingConfigs {
+        fija {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'falta.jks')
+            storePassword System.getenv('KEYSTORE_PASS')
+            keyAlias 'coldos'
+            keyPassword System.getenv('KEYSTORE_PASS')
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.fija } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies { implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0' }
