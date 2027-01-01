@@ -211,6 +211,9 @@ class Panel extends FrameLayout {
             Glyph g = new Glyph(getContext(), actions[i]);
             squish(g);
             g.setClickable(true);
+            if (i == 1) g.setOnClickListener(v -> getContext().startActivity(
+                new android.content.Intent(getContext(), SettingsActivity.class),
+                android.app.ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.getWidth(), v.getHeight()).toBundle()));
             add(g, width - (int) ((66 - 40 * i) * d), (int) (24 * d), (int) (24 * d), (int) (24 * d));
         }
         tile(0, "Wi-Fi", 0, top, half, true);

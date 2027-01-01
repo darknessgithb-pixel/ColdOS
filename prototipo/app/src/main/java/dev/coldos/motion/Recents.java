@@ -44,10 +44,28 @@ class Recents extends FrameLayout {
             cards.get(i).setElevation(dp(30 - i));
         }
         closing = false;
+        TextView clear = new TextView(getContext());
+        clear.setText(cards.isEmpty() ? "No hay apps recientes" : "✕  Cerrar todo");
+        clear.setTextColor(0xFFFFFFFF);
+        clear.setPadding((int) dp(24), (int) dp(14), (int) dp(24), (int) dp(14));
+        clear.setBackground(Anim.box(0x40FFFFFF, dp(28)));
+        clear.setElevation(dp(40));
+        LayoutParams bottom = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bottom.bottomMargin = (int) dp(56);
+        addView(clear, bottom);
+        if (!cards.isEmpty()) clear.setOnClickListener(v -> closeAll());
         focus.set(0); show.set(0);
         setVisibility(VISIBLE);
         show.to(1, 0.82f, 320, 0);
     }
+    private void closeAll() {
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        apps.clear();
+        for (int i = 0; i < cards.size(); i++)
+            cards.get(i).animate().translationY(-getHeight()).alpha(0).setStartDelay(i * 35L).setDuration(220);
+        postDelayed(() -> { cards.clear(); close(); }, 220 + Math.min(cards.size(), 6) * 35L);
+    }
+
     private void close() { closing = true; show.to(0, 1f, 500, 0); }
 
     private void layoutCards() {

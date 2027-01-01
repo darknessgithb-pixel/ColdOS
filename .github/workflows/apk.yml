@@ -4,6 +4,9 @@ on:
     paths: ['prototipo/**', '.github/workflows/apk.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -30,3 +33,9 @@ jobs:
         with:
           name: coldos-motion
           path: prototipo/app/build/outputs/apk/release/app-release.apk
+      - name: Publicar versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp prototipo/app/build/outputs/apk/release/app-release.apk ColdOS.apk
+          gh release create "v$GITHUB_RUN_NUMBER" ColdOS.apk --title "ColdOS $GITHUB_RUN_NUMBER" --generate-notes
