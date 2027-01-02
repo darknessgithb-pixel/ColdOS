@@ -362,7 +362,7 @@ public class SettingsActivity extends Activity {
         Display screen = getWindowManager().getDefaultDisplay();
         screen.getRealMetrics(m);
         tiles(list, 28, "Dispositivo", Build.MANUFACTURER + " " + Build.MODEL,
-            29, "Procesador", Build.VERSION.SDK_INT >= 31 ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : Build.HARDWARE);
+            29, "Procesador", chip());
         tiles(list, 30, "Memoria RAM", gb(mem.totalMem),
             8, "Pantalla", m.widthPixels + " × " + m.heightPixels + "\n" + Math.round(screen.getRefreshRate()) + " Hz");
 
@@ -387,6 +387,18 @@ public class SettingsActivity extends Activity {
                 a.start();
             }, 60 + i * 55L);
         }
+    }
+
+    /** Nombre comercial del procesador a partir de su código (SM7635 → Snapdragon 7s Gen 3). */
+    private String chip() {
+        if (Build.VERSION.SDK_INT < 31) return Build.HARDWARE;
+        String code = Build.SOC_MODEL.toUpperCase();
+        if (code.startsWith("SM6375-AC")) return "Snapdragon 6s Gen 3";
+        for (String pair : "8850=8 Elite Gen 5,8845=8 Gen 5,8750=8 Elite,8735=8s Gen 4,8650=8 Gen 3,8635=8s Gen 3,8550=8 Gen 2,8475=8+ Gen 1,8450=8 Gen 1,8350=888,8250=865,8150=855,7750=7 Gen 4,7675=7+ Gen 3,7635=7s Gen 3,7550=7 Gen 3,7475=7+ Gen 2,7450=7 Gen 1,7435=7s Gen 2,7325=778G,7250=765G,6650=6 Gen 4,6475=6 Gen 3,6450=6 Gen 1,6375=695,6225=680,4450=4 Gen 2,4375=4 Gen 1".split(",")) {
+            String[] p = pair.split("=");
+            if (code.startsWith("SM" + p[0])) return "Snapdragon " + p[1];
+        }
+        return code.startsWith("SM") ? "Snapdragon (" + code + ")" : Build.SOC_MANUFACTURER + " " + code;
     }
 
     private void battery(LinearLayout list) {
