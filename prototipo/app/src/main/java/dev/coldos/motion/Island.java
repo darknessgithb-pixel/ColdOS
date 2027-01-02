@@ -45,8 +45,8 @@ class Island extends FrameLayout {
 
         compact = new FrameLayout(c);
         icon = new Glyph(c, MUSIC);
-        compact.addView(icon, lp(20, 20, Gravity.CENTER_VERTICAL, 12, 0, 0));
-        value = label(13);
+        compact.addView(icon, lp(22, 22, Gravity.CENTER_VERTICAL, 11, 0, 0));
+        value = label(15);
         compact.addView(value, lp(-2, -2, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, 14));
         addView(compact, lp(200, 36, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 8, 0));
 
@@ -277,6 +277,10 @@ class Island extends FrameLayout {
     private final Matrix move = new Matrix();
     private final Object[] blurs = new Object[9];
     private RadialGradient spot;
+    private final Rect clip = new Rect();
+    private final Paint ghostPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private Bitmap ghost;
+    private int ghostDir;
 
     /** Desenfoque mientras el contenido entra o sale. */
     private void blur(View v, float amount) {
@@ -302,23 +306,29 @@ class Island extends FrameLayout {
         compact.setTranslationX(pull - sp * 23 * d + out * 60 * d);
         compact.setScaleX(small);
         compact.setScaleY(small);
-        compact.setAlpha(visible * clamp(1 - k * 3) * (1 - gone));
-        blur(compact, Math.max(k * 3, gone));
+        compact.setAlpha(visible * clamp(1 - k * 1.7f) * (1 - gone * 0.6f));
+        blur(compact, Math.max(k * 1.2f, gone * 0.5f));
 
-        float alpha = clamp((k - 0.25f) / 0.5f) * (1 - gone);
+        float alpha = clamp(k * 2.2f - 0.1f);
         full.setVisibility(alpha > 0 ? VISIBLE : INVISIBLE);
-        full.setAlpha(alpha);
+        full.setAlpha(alpha * (1 - gone * 0.8f));
         full.setPivotX(fullW / 2f);
         full.setPivotY(0);
         float big = Math.max(0.6f, Math.min(1.03f, cw / fullW));
         full.setScaleX(big);
         full.setScaleY(big);
-        full.setTranslationX(pull + out * 80 * d);
-        blur(full, (1 - alpha) * 0.8f);
+        float slide = pull + out * fullW * 0.6f;
+        full.setTranslationX(slide);
+        blur(full, Math.max((1 - k) * 0.5f, gone * 0.4f));
+        // El contenido nunca se sale de la tarjeta.
+        float half = fullW / 2f, edge = 12 * d + slide + half;
+        clip.set((int) ((rect.left - edge) / big + half), 0, (int) ((rect.right - edge) / big + half),
+            (int) ((rect.bottom - 8 * d) / big));
+        full.setClipBounds(clip);
         for (int i = 0; i < full.getChildCount(); i++) {
             View child = full.getChildAt(i);
-            child.setTranslationY((1 - k) * (16 + 14 * i) * d);
-            child.setAlpha(clamp(k * 1.9f - 0.6f - i * 0.12f));
+            child.setTranslationY((1 - k) * (10 + 8 * i) * d);
+            child.setAlpha(clamp(k * 2.4f - 0.2f - i * 0.1f));
         }
         mini.setTranslationX(bubbleX - 9 * d);
         mini.setTranslationY(top + r - 9 * d);
@@ -377,6 +387,17 @@ class Island extends FrameLayout {
             c.clipPath(shape);
             c.drawPaint(shine);
             c.restore();
+        }
+        if (ghost != null) {
+            float out = swap.get();
+            if (Math.abs(out) < 0.03f) ghost = null;
+            else {
+                ghostPaint.setAlpha((int) (255 * clamp(Math.abs(out))));
+                c.save();
+                c.clipPath(shape);
+                c.drawBitmap(ghost, 12 * d + shift.get() + (out - ghostDir) * fullW * 0.6f, 8 * d, ghostPaint);
+                c.restore();
+            }
         }
         live(c);
     }
@@ -437,6 +458,11 @@ class Island extends FrameLayout {
     };
 
     private void rotate(int direction) {
+        if (expanded && full.getWidth() > 0) {
+            ghost = Bitmap.createBitmap(full.getWidth(), full.getHeight(), Bitmap.Config.ARGB_8888);
+            full.draw(new Canvas(ghost));
+            ghostDir = direction;
+        }
         if (acts.size() > 1) acts.add(acts.remove(0));
         pop(direction);
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
