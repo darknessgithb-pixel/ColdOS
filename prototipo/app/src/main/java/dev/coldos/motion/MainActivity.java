@@ -90,6 +90,25 @@ public class MainActivity extends Activity {
             control.setTranslationX((1 - t) * root.getWidth());
         });
         swap.onEnd(this::finishSwap);
+        Island island = new Island(this);
+        root.addView(island);
+        LinearLayout demos = new LinearLayout(this);
+        String[] names = {"Temporizador", "Llamada"};
+        for (int i = 0; i < 2; i++) {
+            TextView demo = new TextView(this);
+            demo.setText(names[i]);
+            demo.setTextColor(Color.WHITE);
+            demo.setPadding((int) dp(18), (int) dp(10), (int) dp(18), (int) dp(10));
+            demo.setBackground(Anim.box(0x22FFFFFF, dp(24)));
+            int which = i;
+            demo.setOnClickListener(v -> { if (which == 0) island.timer(60); else island.call(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins((int) dp(6), 0, (int) dp(6), 0);
+            demos.addView(demo, lp);
+        }
+        FrameLayout.LayoutParams dp0 = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        dp0.bottomMargin = (int) dp(150);
+        home.addView(demos, dp0);
         setContentView(root);
         root.post(this::place);
     }

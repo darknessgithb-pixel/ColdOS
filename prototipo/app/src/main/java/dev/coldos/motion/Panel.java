@@ -134,6 +134,11 @@ class Panel extends FrameLayout {
             a.addUpdateListener(an -> target.setColor((int) an.getAnimatedValue()));
             a.setDuration(200).start();
             if (state != null) state.setText(v.isSelected() ? "Activado" : "Desactivado");
+            if (icon == 3) try {
+                android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager)
+                    getContext().getSystemService(Context.CAMERA_SERVICE);
+                cm.setTorchMode(cm.getCameraIdList()[0], v.isSelected());
+            } catch (Exception e) { v.setSelected(false); }
             pop.set(0.6f);
             pop.to(1, 0.45f, 600, 0);
             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);

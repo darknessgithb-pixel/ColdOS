@@ -87,6 +87,8 @@ class Glyph extends View {
                 for (int i = 9; i <= 15; i += 6) { line(c, i, 3, i, 6); line(c, i, 18, i, 21); line(c, 3, i, 6, i); line(c, 18, i, 21, i); }
                 break;
             case 30: line(c, 3, 8, 21, 8, 21, 16, 3, 16, 3, 8); for (int i = 7; i <= 17; i += 5) { line(c, i, 11, i, 13); line(c, i, 16, i, 19); } break;
+            case 31: ring(c, 8, 18, 3, 0, 360); line(c, 11, 18, 11, 4, 19, 7); break;
+            case 32: line(c, 6, 4, 9, 4, 11, 9, 9, 11, 13, 15, 15, 13, 20, 15, 20, 18, 18, 20, 12, 18, 6, 12, 4, 6, 6, 4); break;
             default: // volumen
                 line(c, 3, 9, 7, 9, 12, 5, 12, 19, 7, 15, 3, 15, 3, 9); ring(c, 12, 12, 5, -45, 90); ring(c, 12, 12, 9, -45, 90);
         }
