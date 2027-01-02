@@ -5,6 +5,7 @@ import android.graphics.*;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.*;
 import android.widget.*;
@@ -16,7 +17,7 @@ class Island extends FrameLayout {
     private static class Act {
         int kind, tint;
         String title, value;
-        long until;
+        long until, total;
     }
 
     private final ArrayList<Act> acts = new ArrayList<>();
@@ -72,6 +73,7 @@ class Island extends FrameLayout {
         mini = new Glyph(c, MUSIC);
         addView(mini, new LayoutParams((int) (18 * d), (int) (18 * d)));
 
+        swap = new Anim(0.002f, v -> frame());
         w = new Anim(0.5f, v -> frame());
         h = new Anim(0.5f, v -> frame());
         split = new Anim(0.002f, v -> frame());
@@ -111,6 +113,7 @@ class Island extends FrameLayout {
         a.value = text;
         a.until = millis == 0 ? 0 : SystemClock.elapsedRealtime() + millis;
         acts.add(0, a);
+        pop(1);
         update();
         return a;
     }
@@ -118,17 +121,23 @@ class Island extends FrameLayout {
         Act a = find(kind);
         if (a != null) { acts.remove(a); update(); }
     }
-    void timer(int seconds) { add(TIMER, 0xFFFF9F0A, "Temporizador", "", seconds * 1000L); refresh(); }
+    void timer(int seconds) { add(TIMER, 0xFFFF9F0A, "Temporizador", "", seconds * 1000L).total = seconds * 1000L; refresh(); }
     void call() { add(CALL, 0xFF34C759, "Llamada de prueba", "Alex", 0); }
 
     private void update() {
         if (acts.isEmpty()) expanded = false;
         boolean any = !acts.isEmpty();
-        w.to(!any ? 28 * d : expanded ? fullW : 200 * d, expanded ? 0.74f : 0.82f, 360, 0);
-        h.to(!any ? 28 * d : expanded ? 168 * d : 36 * d, expanded ? 0.76f : 0.85f, 400, 0);
-        split.to(acts.size() > 1 && !expanded ? 1 : 0, 0.65f, 220, 0);
-        show.to(any ? 1 : 0, 0.9f, 400, 0);
+        // Al abrir manda el ancho; al cerrar, la altura.
+        w.to(!any ? 24 * d : expanded ? fullW : 200 * d, expanded ? 0.68f : 0.76f, expanded ? 420 : 300, 0);
+        h.to(!any ? 24 * d : expanded ? 168 * d : 36 * d, expanded ? 0.74f : 0.82f, expanded ? 280 : 460, 0);
+        split.to(acts.size() > 1 && !expanded ? 1 : 0, 0.62f, 170, 0);
+        show.to(any ? 1 : 0, 1, any ? 700 : 220, 0);
         content();
+    }
+
+    private void pop(int direction) {
+        swap.set(direction);
+        swap.to(0, 0.72f, 260, 0);
     }
 
     private void content() {
@@ -138,7 +147,7 @@ class Island extends FrameLayout {
         icon.color(a.tint);
         badge.kind(a.kind);
         badge.color(a.tint);
-        value.setText(a.value);
+        value.setText(a.kind == MUSIC ? "" : a.value);
         value.setTextColor(a.tint);
         title.setText(a.title);
         big.setText(a.value);
@@ -171,6 +180,14 @@ class Island extends FrameLayout {
         b.setText(text);
         b.setGravity(Gravity.CENTER);
         b.setBackground(Anim.box(color, 22 * d));
+        Anim squish = new Anim(0.002f, k -> { b.setScaleX(k); b.setScaleY(k); });
+        squish.set(1);
+        b.setOnTouchListener((v, e) -> {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) squish.to(0.86f, 0.9f, 1200, 0);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) squish.to(1, 0.4f, 500, 0);
+            return false;
+        });
         b.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tap.run(); });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, (int) (44 * d), 1);
         p.setMargins((int) (5 * d), 0, (int) (5 * d), 0);
@@ -254,61 +271,150 @@ class Island extends FrameLayout {
     // ---------- dibujo ----------
     private static float clamp(float v) { return Math.max(0, Math.min(1, v)); }
 
-    private void frame() {
-        if (glow == null) return;
-        float k = clamp((h.get() - 36 * d) / (132 * d));
-        float visible = clamp(show.get()), s = split.get();
-        float cw = w.get() * press.get(), ch = h.get() * press.get();
-        float cx = fullW / 2f + 12 * d + shift.get() - s * 22 * d, top = 8 * d, r = 18 * d;
-        rect.set(cx - cw / 2, top, cx + cw / 2, top + ch);
-        bubbleX = rect.right - r + s * (2 * r + 8 * d);
+    private final Anim swap;
+    private final Path shape = new Path();
+    private final Paint shine = new Paint(), live = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Matrix move = new Matrix();
+    private final Object[] blurs = new Object[9];
+    private RadialGradient spot;
 
-        compact.setTranslationX(shift.get() - s * 22 * d);
-        compact.setScaleX(Math.min(1, cw / (200 * d)));
-        compact.setAlpha(visible * clamp(1 - k * 3));
-        float alpha = clamp((k - 0.5f) * 2);
+    /** Desenfoque mientras el contenido entra o sale. */
+    private void blur(View v, float amount) {
+        if (Build.VERSION.SDK_INT < 31) return;
+        int level = Math.round(clamp(amount) * 8);
+        if (level > 0 && blurs[level] == null)
+            blurs[level] = RenderEffect.createBlurEffect(level * 2 * d, level * 2 * d, Shader.TileMode.DECAL);
+        v.setRenderEffect(level == 0 ? null : (RenderEffect) blurs[level]);
+    }
+
+    private void frame() {
+        if (swap == null || glow == null) return;
+        float k = clamp((h.get() - 36 * d) / (132 * d)), visible = clamp(show.get());
+        float sp = split.get(), pull = shift.get(), out = swap.get(), gone = clamp(Math.abs(out));
+        // Gelatina: al estirar de lado se alarga y se aplasta.
+        float cw = w.get() * press.get() + Math.abs(pull) * 0.35f;
+        float ch = h.get() * press.get() - Math.abs(pull) * 0.06f;
+        float cx = fullW / 2f + 12 * d + pull - sp * 23 * d, top = 8 * d, r = 18 * d;
+        rect.set(cx - cw / 2, top, cx + cw / 2, top + ch);
+        bubbleX = rect.right - r + sp * (2 * r + 10 * d);
+
+        float small = Math.max(0.5f, Math.min(1.15f, w.get() * press.get() / (200 * d)));
+        compact.setTranslationX(pull - sp * 23 * d + out * 60 * d);
+        compact.setScaleX(small);
+        compact.setScaleY(small);
+        compact.setAlpha(visible * clamp(1 - k * 3) * (1 - gone));
+        blur(compact, Math.max(k * 3, gone));
+
+        float alpha = clamp((k - 0.25f) / 0.5f) * (1 - gone);
         full.setVisibility(alpha > 0 ? VISIBLE : INVISIBLE);
         full.setAlpha(alpha);
         full.setPivotX(fullW / 2f);
         full.setPivotY(0);
-        full.setScaleX(Math.min(1.04f, cw / fullW));
-        full.setScaleY(Math.min(1.04f, cw / fullW));
-        full.setTranslationX(shift.get());
+        float big = Math.max(0.6f, Math.min(1.03f, cw / fullW));
+        full.setScaleX(big);
+        full.setScaleY(big);
+        full.setTranslationX(pull + out * 80 * d);
+        blur(full, (1 - alpha) * 0.8f);
+        for (int i = 0; i < full.getChildCount(); i++) {
+            View child = full.getChildAt(i);
+            child.setTranslationY((1 - k) * (16 + 14 * i) * d);
+            child.setAlpha(clamp(k * 1.9f - 0.6f - i * 0.12f));
+        }
         mini.setTranslationX(bubbleX - 9 * d);
         mini.setTranslationY(top + r - 9 * d);
-        mini.setAlpha(clamp((s - 0.5f) * 2));
+        mini.setAlpha(clamp((sp - 0.6f) * 2.5f));
+        mini.setScaleX(clamp(sp));
+        mini.setScaleY(clamp(sp));
         invalidate();
     }
 
+    /** Puente líquido entre la cápsula y la burbuja. */
+    private void neck(float ax, float bx, float cy, float r) {
+        float dist = bx - ax;
+        if (dist >= 2 * r + 8 * d) return;
+        float hl = r * 1.5f * clamp((dist - 1.5f * r) / (0.9f * r));
+        float cos = 0.65f * r, sin = 0.76f * r, tx = 0.76f * hl, ty = 0.65f * hl;
+        shape.moveTo(ax + cos, cy - sin);
+        shape.cubicTo(ax + cos + tx, cy - sin + ty, bx - cos - tx, cy - sin + ty, bx - cos, cy - sin);
+        shape.lineTo(bx - cos, cy + sin);
+        shape.cubicTo(bx - cos - tx, cy + sin - ty, ax + cos + tx, cy + sin - ty, ax + cos, cy + sin);
+        shape.close();
+    }
+
     @Override protected void onDraw(Canvas c) {
-        int a = (int) (255 * clamp(show.get()));
-        if (a == 0) return;
-        float s = split.get(), top = rect.top, r = 18 * d, radius = Math.min(rect.height() / 2, 40 * d);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(Color.argb(a, 4, 5, 8));
-        c.drawRoundRect(rect, radius, radius, paint);
-        if (s > 0.02f) {
-            c.drawCircle(bubbleX, top + r, r, paint);
-            float pinch = clamp(1 - s / 0.9f);
-            if (pinch > 0) {
-                Path neck = new Path();
-                float mid = (rect.right + bubbleX - r) / 2;
-                neck.moveTo(rect.right - r, top);
-                neck.quadTo(mid, top + r * (1 - pinch), bubbleX, top);
-                neck.lineTo(bubbleX, top + 2 * r);
-                neck.quadTo(mid, top + r * (1 + pinch), rect.right - r, top + 2 * r);
-                neck.close();
-                c.drawPath(neck, paint);
-            }
+        float visible = clamp(show.get());
+        if (visible == 0) return;
+        float r = 18 * d, cy = rect.top + r, radius = Math.min(rect.height() / 2, 42 * d);
+        shape.reset();
+        shape.addRoundRect(rect, radius, radius, Path.Direction.CW);
+        if (split.get() > 0.02f) {
+            shape.addCircle(bubbleX, cy, r, Path.Direction.CW);
+            neck(rect.right - r, bubbleX, cy, r);
         }
+        int fill = Color.argb((int) (255 * visible), 4, 5, 8);
         float light = clamp(glow.get());
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(fill);
+        paint.setShadowLayer(16 * d, 0, 7 * d, Color.argb((int) (130 * visible), 0, 0, 0));
+        c.drawPath(shape, paint);
+        paint.clearShadowLayer();
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth((1 + light * 4) * d);
-        paint.setColor(Color.argb((int) ((40 + light * 50) * clamp(show.get())), 160, 220, 255));
-        c.drawRoundRect(rect, radius, radius, paint);
+        paint.setStrokeWidth((2 + light * 3) * d);
+        paint.setColor(Color.argb((int) ((55 + light * 70) * visible), 150, 215, 255));
+        c.drawPath(shape, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(fill);
+        c.drawPath(shape, paint);
+        if (light > 0.01f) {
+            if (spot == null) {
+                spot = new RadialGradient(0, 0, 90 * d, 0x559BE7FF, 0x009BE7FF, Shader.TileMode.CLAMP);
+                shine.setShader(spot);
+            }
+            move.setTranslate(touchX, touchY);
+            spot.setLocalMatrix(move);
+            shine.setAlpha((int) (255 * light));
+            c.save();
+            c.clipPath(shape);
+            c.drawPaint(shine);
+            c.restore();
+        }
+        live(c);
+    }
+
+    /** Ecualizador de la música y anillo del temporizador. */
+    private void live(Canvas c) {
+        float alpha = compact.getAlpha();
+        if (acts.isEmpty() || alpha < 0.02f) return;
+        Act a = acts.get(0);
+        live.setColor(a.tint);
+        live.setAlpha((int) (255 * alpha));
+        live.setStrokeCap(Paint.Cap.ROUND);
+        float scale = compact.getScaleX(), mid = fullW / 2f + 12 * d + compact.getTranslationX();
+        float y = 8 * d + 18 * d, now = (SystemClock.uptimeMillis() % 100000) / 1000f;
+        if (a.kind == MUSIC) {
+            live.setStrokeWidth(3 * d);
+            for (int i = 0; i < 4; i++) {
+                float x = mid + (62 + i * 6) * d * scale;
+                float len = wasPlaying ? (2 + 5.5f * Math.abs((float) Math.sin(now * (4.3f + i * 1.3f) + i))) * d : 2 * d;
+                c.drawLine(x, y - len, x, y + len, live);
+            }
+            if (wasPlaying) postInvalidateOnAnimation();
+        } else if (a.kind == TIMER && a.total > 0) {
+            float left = clamp((a.until - SystemClock.elapsedRealtime()) / (float) a.total);
+            float x = mid - 78 * d * scale, size = 13.5f * d;
+            live.setStyle(Paint.Style.STROKE);
+            live.setStrokeWidth(2.5f * d);
+            c.drawArc(x - size, y - size, x + size, y + size, -90, 360 * left, false, live);
+            live.setStyle(Paint.Style.FILL);
+            postInvalidateOnAnimation();
+        }
     }
 
     // ---------- gestos ----------
+    private float touchX, touchY, startOpen;
+    private int mode;
+    private VelocityTracker tracker;
+
     private boolean hitBubble(float x, float y) {
         return split.get() > 0.5f && Math.hypot(x - bubbleX, y - rect.top - 18 * d) < 26 * d;
     }
@@ -330,14 +436,17 @@ class Island extends FrameLayout {
         update();
     };
 
-    private void rotate() {
+    private void rotate(int direction) {
         if (acts.size() > 1) acts.add(acts.remove(0));
-        w.set(w.get() * 0.8f);
+        pop(direction);
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         update();
     }
     private void dismiss() {
         if (!acts.isEmpty()) acts.remove(0);
         expanded = false;
+        if (!acts.isEmpty()) pop(1);
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         update();
     }
 
@@ -349,35 +458,63 @@ class Island extends FrameLayout {
                 if (expanded) { expanded = false; update(); }
                 return false;
             }
-            x0 = x;
-            y0 = y;
+            x0 = touchX = x;
+            y0 = touchY = y;
+            mode = 0;
             longFired = false;
-            press.to(0.94f, 0.9f, 900, 0);
+            startOpen = clamp((h.get() - 36 * d) / (132 * d));
+            tracker = VelocityTracker.obtain();
+            tracker.addMovement(e);
+            press.to(0.93f, 0.9f, 900, 0);
             glow.to(1, 1, 600, 0);
-            postDelayed(hold, 330);
-        } else if (a == MotionEvent.ACTION_MOVE) {
-            if (Math.hypot(dx, dy) > 8 * d) {
+            postDelayed(hold, 320);
+            return true;
+        }
+        if (tracker == null) return true;
+        tracker.addMovement(e);
+        touchX = x;
+        touchY = y;
+        if (a == MotionEvent.ACTION_MOVE) {
+            if (mode == 0 && Math.hypot(dx, dy) > 8 * d) {
                 removeCallbacks(hold);
-                if (Math.abs(dx) > Math.abs(dy)) shift.set(dx * 0.45f);
-                else h.set((expanded ? 168 : 36) * d + Math.max(-14 * d, Math.min(44 * d, dy * 0.35f)));
+                mode = Math.abs(dx) > Math.abs(dy) ? 1 : 2;
             }
+            if (mode == 1) shift.set(dx / (1 + Math.abs(dx) / (150 * d)));
+            if (mode == 2) {
+                // La forma sigue al dedo punto por punto.
+                float p = startOpen + dy / (130 * d);
+                if (p < 0) p *= 0.2f;
+                if (p > 1) p = 1 + (p - 1) * 0.15f;
+                w.set(200 * d + (fullW - 200 * d) * Math.max(p, -0.1f));
+                h.set(36 * d + 132 * d * p);
+            }
+            invalidate();
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
             removeCallbacks(hold);
-            press.to(1, 0.5f, 500, 0);
-            glow.to(0, 1, 120, 0);
-            shift.to(0, 0.6f, 350, 0);
-            if (a == MotionEvent.ACTION_UP && !longFired) {
-                if (Math.abs(dx) > 45 * d && Math.abs(dx) > Math.abs(dy)) {
-                    if (acts.size() > 1) rotate();
+            tracker.computeCurrentVelocity(1000);
+            float vx = tracker.getXVelocity(), vy = tracker.getYVelocity();
+            tracker.recycle();
+            tracker = null;
+            press.to(1, 0.45f, 450, 0);
+            glow.to(0, 1, 90, 0);
+            if (mode == 1) {
+                if (a == MotionEvent.ACTION_UP && (Math.abs(dx) > 45 * d || Math.abs(vx) > 700 * d)) {
+                    if (acts.size() > 1) rotate(dx > 0 ? -1 : 1);
                     else dismiss();
-                } else if (dy > 24 * d) expanded = true;
-                else if (dy < -20 * d) {
-                    if (expanded) expanded = false;
-                    else dismiss();
-                } else if (Math.hypot(dx, dy) < 10 * d) {
-                    if (hitBubble(x, y)) rotate();
-                    else expanded = !expanded;
                 }
+                shift.to(0, 0.48f, 320, vx * 0.35f);
+            } else if (mode == 2) {
+                float p = startOpen + dy / (130 * d);
+                boolean openIt = vy > 500 * d || vy > -500 * d && p > 0.45f;
+                if (!openIt && startOpen < 0.1f && dy < -18 * d) dismiss();
+                else {
+                    expanded = openIt;
+                    w.to(openIt ? fullW : 200 * d, 0.7f, 360, vy * (fullW - 200 * d) / (130 * d));
+                    h.to(openIt ? 168 * d : 36 * d, 0.74f, 300, vy);
+                }
+            } else if (a == MotionEvent.ACTION_UP && !longFired) {
+                if (hitBubble(x, y)) rotate(1);
+                else expanded = !expanded;
             }
             update();
         }
